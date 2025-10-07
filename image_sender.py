@@ -393,6 +393,72 @@ async def handle_upde_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 # ================== 私聊界面功能 ==================
 
+async def handle_ikun_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """处理/ikun命令 - 管理界面入口，仅限管理员访问"""
+    try:
+        user_id = update.effective_user.id
+        chat_type = update.effective_chat.type
+        
+        # 检查是否为私聊
+        if chat_type != "private":
+            await update.message.reply_text("❌ /ikun 命令只能在私聊中使用。")
+            return
+        
+        # 检查管理员权限
+        if not is_admin(user_id):
+            logger.warning(f"非管理员用户 {user_id} 尝试使用 /ikun 命令")
+            await update.message.reply_text("❌ 权限不足，此命令仅限管理员使用。")
+            return
+        
+        logger.info(f"管理员 {user_id} 使用 /ikun 命令进入管理界面")
+        
+        # 获取用户可访问的群组
+        accessible_groups = get_accessible_groups(user_id)
+        logger.info(f"管理员 {user_id} 可访问 {len(accessible_groups)} 个群组")
+        
+        if not accessible_groups:
+            logger.warning(f"管理员 {user_id} 没有可访问的群组")
+            await update.message.reply_text(
+                "❌ 您还没有访问任何群组的权限。\n"
+                "请先在群组中使用 /upde 命令激活机器人。"
+            )
+            return
+        
+        # 创建管理员功能键盘
+        keyboard = []
+        
+        # 管理员专用功能
+        keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
+        keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
+        keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
+        keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
+        
+        # 显示可访问的群组列表
+        keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
+        
+        for group in accessible_groups[:5]:  # 限制显示前5个群组
+            status = "✅" if group["is_active"] else "❌"
+            keyboard.append([
+                InlineKeyboardButton(
+                    f"{status} {group['group_name']} ({group['total_images']}张)", 
+                    callback_data=f"select_group_{group['group_id']}"
+                )
+            ])
+        
+        await update.message.reply_text(
+            "🎯 管理员控制面板\n"
+            "欢迎使用图片发送系统管理界面：",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        logger.info(f"成功为管理员 {user_id} 显示管理界面")
+        
+    except Exception as e:
+        logger.error(f"处理 /ikun 命令时发生错误: {e}", exc_info=True)
+        try:
+            await update.message.reply_text("❌ 处理命令时发生错误，请稍后重试。")
+        except Exception as reply_error:
+            logger.error(f"发送错误消息失败: {reply_error}")
+
 async def handle_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理私聊消息 - 显示功能菜单"""
     try:
@@ -1789,6 +1855,10 @@ def register_image_handlers(application):
         application.add_handler(CommandHandler("cancel", handle_upload_cancel))
         logger.info("注册 /cancel 命令处理器")
         
+        # 注册新的 /ikun 命令处理器（管理界面入口）
+        application.add_handler(CommandHandler("ikun", handle_ikun_command))
+        logger.info("注册 /ikun 命令处理器（管理界面入口）")
+        
         # 注册回调查询处理器
         application.add_handler(CallbackQueryHandler(handle_callback_query))
         logger.info("注册回调查询处理器")
@@ -1800,12 +1870,9 @@ def register_image_handlers(application):
         ))
         logger.info("注册私聊图片处理器")
         
-        # 注册私聊消息处理器（仅在私聊中触发）
-        application.add_handler(MessageHandler(
-            filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, 
-            handle_private_message
-        ))
-        logger.info("注册私聊文本消息处理器")
+        # 移除原有的私聊消息自动响应处理器
+        # 现在只有 /ikun 命令可以进入管理界面
+        logger.info("已移除私聊消息自动响应处理器，现在只有 /ikun 命令可以进入管理界面")
         
         logger.info("图片发送模块所有处理器注册完成")
         
