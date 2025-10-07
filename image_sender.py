@@ -1530,8 +1530,13 @@ def record_sent_images(group_id, batch_num, sent_messages):
     """记录批次图片发送信息"""
     group_data = load_group_data(group_id)
     
+    # 检查sent_records字段是否存在且为正确类型（字典）
     if "sent_records" not in group_data:
         group_data["sent_records"] = {}
+    elif isinstance(group_data["sent_records"], list):
+        # 如果sent_records是列表类型，转换为字典类型
+        group_data["sent_records"] = {}
+        logger.info(f"群组 {group_id} 的sent_records字段已从列表转换为字典")
     
     # 记录发送信息
     group_data["sent_records"][f"batch_{batch_num:03d}"] = {
@@ -1546,8 +1551,13 @@ def record_sent_single_image(group_id, image_index, sent_messages):
     """记录单张图片发送信息"""
     group_data = load_group_data(group_id)
     
+    # 检查sent_records字段是否存在且为正确类型（字典）
     if "sent_records" not in group_data:
         group_data["sent_records"] = {}
+    elif isinstance(group_data["sent_records"], list):
+        # 如果sent_records是列表类型，转换为字典类型
+        group_data["sent_records"] = {}
+        logger.info(f"群组 {group_id} 的sent_records字段已从列表转换为字典")
     
     # 处理消息列表或单个消息对象
     if isinstance(sent_messages, list):
