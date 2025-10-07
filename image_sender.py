@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # ==== 配置区 ====
-ADMIN_IDS = [int(os.getenv("AUTHAPP_IDCQCNY", "6925229367"))]  # 管理员用户ID列表
+ADMIN_IDS = [int(os.getenv("authapp_idcqcny", "6925229367"))]  # 管理员用户ID列表
 BASE_DIR = "payimgs"  # 图片存储根目录
 GROUP_DATA_FILE = "{group_id}_imgs_data.json"  # 群组数据文件模板
 
@@ -346,85 +346,110 @@ def get_single_image_path(group_id, image_index):
 
 async def handle_upde_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理 /upde 命令 - 群组激活功能"""
-    chat_id = update.effective_chat.id
-    user_id = update.effective_user.id
-    
-    # 检查是否在群组中使用
-    if update.effective_chat.type in ["group", "supergroup"]:
-        group_id = str(chat_id)
-        group_name = update.effective_chat.title or f"群组 {group_id}"
+    try:
+        logger.info(f"收到 /upde 命令，用户ID: {update.effective_user.id}")
         
-        # 确保目录结构存在
-        ensure_group_directory(group_id)
+        chat_id = update.effective_chat.id
+        user_id = update.effective_user.id
         
-        # 更新群组激活状态
-        group_data = load_group_data(group_id)
-        group_data.update({
-            "group_id": group_id,
-            "group_name": group_name,
-            "is_active": True,
-            "activated_by": user_id,
-            "activation_time": datetime.now().isoformat()
-        })
-        save_group_data(group_id, group_data)
-        
-        await update.message.reply_text(
-            f"✅ 群组激活成功！\n"
-            f"群组ID: {group_id}\n"
-            f"群组名称: {group_name}\n"
-            f"现在您可以在私聊中使用图片上传功能。\n"
-            f"使用 /pay 命令查看图片发送菜单。"
-        )
-        logger.info(f"群组 {group_id} 已被用户 {user_id} 激活")
-    else:
-        await update.message.reply_text("❌ 请在群组中使用 /upde 命令激活机器人。")
+        # 检查是否在群组中使用
+        if update.effective_chat.type in ["group", "supergroup"]:
+            group_id = str(chat_id)
+            group_name = update.effective_chat.title or f"群组 {group_id}"
+            
+            logger.info(f"正在激活群组: {group_id}, 名称: {group_name}")
+            
+            # 确保目录结构存在
+            ensure_group_directory(group_id)
+            
+            # 更新群组激活状态
+            group_data = load_group_data(group_id)
+            group_data.update({
+                "group_id": group_id,
+                "group_name": group_name,
+                "is_active": True,
+                "activated_by": user_id,
+                "activation_time": datetime.now().isoformat()
+            })
+            save_group_data(group_id, group_data)
+            
+            await update.message.reply_text(
+                f"✅ 群组激活成功！\n"
+                f"群组ID: {group_id}\n"
+                f"群组名称: {group_name}\n"
+                f"现在您可以在私聊中使用图片上传功能。\n"
+                f"使用 /pay 命令查看图片发送菜单。"
+            )
+            logger.info(f"群组 {group_id} 已被用户 {user_id} 激活")
+        else:
+            logger.warning(f"用户 {user_id} 在非群组环境中使用 /upde 命令")
+            await update.message.reply_text("❌ 请在群组中使用 /upde 命令激活机器人。")
+    except Exception as e:
+        logger.error(f"处理 /upde 命令时发生错误: {e}", exc_info=True)
+        try:
+            await update.message.reply_text("❌ 处理命令时发生错误，请稍后重试。")
+        except Exception as reply_error:
+            logger.error(f"发送错误消息失败: {reply_error}")
 
 # ================== 私聊界面功能 ==================
 
 async def handle_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理私聊消息 - 显示功能菜单"""
-    user_id = update.effective_user.id
-    
-    # 获取用户可访问的群组
-    accessible_groups = get_accessible_groups(user_id)
-    
-    if not accessible_groups:
-        await update.message.reply_text(
-            "❌ 您还没有访问任何群组的权限。\n"
-            "请先在群组中使用 /upde 命令激活机器人。"
-        )
-        return
-    
-    # 创建功能键盘
-    keyboard = []
-    
-    # 管理员专用功能
-    if is_admin(user_id):
-        keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
-        keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
-        keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
-        keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
-    else:
-        # 授权用户功能
-        keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
-    
-    # 显示可访问的群组列表
-    keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
-    
-    for group in accessible_groups[:5]:  # 限制显示前5个群组
-        status = "✅" if group["is_active"] else "❌"
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{status} {group['group_name']} ({group['total_images']}张)", 
-                callback_data=f"select_group_{group['group_id']}"
+    try:
+        user_id = update.effective_user.id
+        logger.info(f"收到私聊消息，用户ID: {user_id}")
+        
+        # 获取用户可访问的群组
+        accessible_groups = get_accessible_groups(user_id)
+        logger.info(f"用户 {user_id} 可访问 {len(accessible_groups)} 个群组")
+        
+        if not accessible_groups:
+            logger.warning(f"用户 {user_id} 没有可访问的群组")
+            await update.message.reply_text(
+                "❌ 您还没有访问任何群组的权限。\n"
+                "请先在群组中使用 /upde 命令激活机器人。"
             )
-        ])
-    
-    await update.message.reply_text(
-        "🎯 图片发送系统\n"
-        "请选择功能或群组：",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+            return
+        
+        # 创建功能键盘
+        keyboard = []
+        
+        # 管理员专用功能
+        if is_admin(user_id):
+            logger.info(f"用户 {user_id} 是管理员，显示管理员功能")
+            keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
+            keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
+            keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
+            keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
+        else:
+            # 授权用户功能
+            logger.info(f"用户 {user_id} 是普通用户，显示基础功能")
+            keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
+        
+        # 显示可访问的群组列表
+        keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
+        
+        for group in accessible_groups[:5]:  # 限制显示前5个群组
+            status = "✅" if group["is_active"] else "❌"
+            keyboard.append([
+                InlineKeyboardButton(
+                    f"{status} {group['group_name']} ({group['total_images']}张)", 
+                    callback_data=f"select_group_{group['group_id']}"
+                )
+            ])
+        
+        await update.message.reply_text(
+            "🎯 图片发送系统\n"
+            "请选择功能或群组：",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+        logger.info(f"成功为用户 {user_id} 显示私聊菜单")
+    except Exception as e:
+        logger.error(f"处理私聊消息时发生错误: {e}", exc_info=True)
+        try:
+            await update.message.reply_text("❌ 处理消息时发生错误，请稍后重试。")
+        except Exception as reply_error:
+            logger.error(f"发送错误消息失败: {reply_error}")
 
 async def show_private_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理回调查询的私聊菜单显示 - 修复NoneType错误"""
@@ -1056,24 +1081,39 @@ async def handle_cleanup_all_groups(update: Update, context: ContextTypes.DEFAUL
 
 async def handle_pay_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理 /pay 命令 - 显示发送菜单"""
-    chat_id = update.effective_chat.id
-    group_id = str(chat_id)
-    
-    # 检查是否在群组中使用
-    if update.effective_chat.type not in ["group", "supergroup"]:
-        await update.message.reply_text("❌ 请在群组中使用 /pay 命令。")
-        return
-    
-    # 检查群组是否激活
-    group_data = load_group_data(group_id)
-    if not group_data.get("is_active", False):
-        await update.message.reply_text(
-            "❌ 群组未激活，请先使用 /upde 命令激活群组。"
-        )
-        return
-    
-    # 显示主导航菜单
-    await show_main_navigation_menu(update, context, group_id)
+    try:
+        logger.info(f"收到 /pay 命令，用户ID: {update.effective_user.id}")
+        
+        chat_id = update.effective_chat.id
+        group_id = str(chat_id)
+        
+        # 检查是否在群组中使用
+        if update.effective_chat.type not in ["group", "supergroup"]:
+            logger.warning(f"用户 {update.effective_user.id} 在非群组环境中使用 /pay 命令")
+            await update.message.reply_text("❌ 请在群组中使用 /pay 命令。")
+            return
+        
+        logger.info(f"检查群组 {group_id} 的激活状态")
+        
+        # 检查群组是否激活
+        group_data = load_group_data(group_id)
+        if not group_data.get("is_active", False):
+            logger.warning(f"群组 {group_id} 未激活")
+            await update.message.reply_text(
+                "❌ 群组未激活，请先使用 /upde 命令激活群组。"
+            )
+            return
+        
+        logger.info(f"群组 {group_id} 已激活，显示主导航菜单")
+        
+        # 显示主导航菜单
+        await show_main_navigation_menu(update, context, group_id)
+    except Exception as e:
+        logger.error(f"处理 /pay 命令时发生错误: {e}", exc_info=True)
+        try:
+            await update.message.reply_text("❌ 处理命令时发生错误，请稍后重试。")
+        except Exception as reply_error:
+            logger.error(f"发送错误消息失败: {reply_error}")
 
 # ================== 主导航菜单 ==================
 
@@ -1668,31 +1708,47 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
 def register_image_handlers(application):
     """注册图片发送模块的所有处理器到主应用"""
     
-    # 初始化系统
-    init_image_system()
-    
-    # 注册命令处理器
-    application.add_handler(CommandHandler("upde", handle_upde_command))
-    application.add_handler(CommandHandler("pay", handle_pay_command))
-    application.add_handler(CommandHandler("done", handle_upload_done))
-    application.add_handler(CommandHandler("cancel", handle_upload_cancel))
-    
-    # 注册回调查询处理器
-    application.add_handler(CallbackQueryHandler(handle_callback_query))
-    
-    # 注册图片处理器（用于上传功能）
-    application.add_handler(MessageHandler(
-        filters.ChatType.PRIVATE & filters.PHOTO, 
-        handle_photo_upload
-    ))
-    
-    # 注册私聊消息处理器（仅在私聊中触发）
-    application.add_handler(MessageHandler(
-        filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, 
-        handle_private_message
-    ))
-    
-    logger.info("图片发送模块处理器注册完成")
+    try:
+        # 初始化系统
+        init_image_system()
+        logger.info("图片发送系统初始化成功")
+        
+        # 注册命令处理器
+        application.add_handler(CommandHandler("upde", handle_upde_command))
+        logger.info("注册 /upde 命令处理器")
+        
+        application.add_handler(CommandHandler("pay", handle_pay_command))
+        logger.info("注册 /pay 命令处理器")
+        
+        application.add_handler(CommandHandler("done", handle_upload_done))
+        logger.info("注册 /done 命令处理器")
+        
+        application.add_handler(CommandHandler("cancel", handle_upload_cancel))
+        logger.info("注册 /cancel 命令处理器")
+        
+        # 注册回调查询处理器
+        application.add_handler(CallbackQueryHandler(handle_callback_query))
+        logger.info("注册回调查询处理器")
+        
+        # 注册图片处理器（用于上传功能）
+        application.add_handler(MessageHandler(
+            filters.ChatType.PRIVATE & filters.PHOTO, 
+            handle_photo_upload
+        ))
+        logger.info("注册私聊图片处理器")
+        
+        # 注册私聊消息处理器（仅在私聊中触发）
+        application.add_handler(MessageHandler(
+            filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, 
+            handle_private_message
+        ))
+        logger.info("注册私聊文本消息处理器")
+        
+        logger.info("图片发送模块所有处理器注册完成")
+        
+    except Exception as e:
+        logger.error(f"图片发送模块处理器注册失败: {e}")
+        raise
 
 # ================== 模块导出 ==================
 
