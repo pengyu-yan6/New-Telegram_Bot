@@ -874,47 +874,547 @@ async def handle_view_group_detail(update: Update, context: ContextTypes.DEFAULT
 # ================== 清理群组图片功能 ==================
 
 async def handle_cleanup_images(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """清理群组图片"""
+    """清理群组图片 - 显示清理选择界面"""
+    try:
+        user_id = update.effective_user.id
+        
+        # 只有管理员可以使用清理功能
+        if not is_admin(user_id):
+            try:
+                await update.callback_query.edit_message_text(
+                    "❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e:
+                logger.error(f"编辑消息失败 (权限检查): {e}")
+                # 如果编辑失败，尝试发送新消息
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            return
+        
+        # 获取所有群组
+        accessible_groups = get_accessible_groups(user_id)
+        
+        if not accessible_groups:
+            try:
+                await update.callback_query.edit_message_text(
+                    "❌ 没有可清理的群组。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e:
+                logger.error(f"编辑消息失败 (无群组): {e}")
+                # 如果编辑失败，尝试发送新消息
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="❌ 没有可清理的群组。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            return
+        
+        # 创建清理选择界面
+        keyboard = [
+            [InlineKeyboardButton("🗑️ 清理群组数据", callback_data="cleanup_data_select")],
+            [InlineKeyboardButton("⚠️ 彻底删除群组", callback_data="cleanup_delete_select")],
+            [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+        ]
+        
+        message_text = (
+            "🗑️ 清理功能选择\n\n"
+            "请选择清理类型：\n\n"
+            "🗑️ **清理群组数据**\n"
+            "• 清空JSON数据记录\n"
+            "• 删除所有图片文件和批次目录\n"
+            "• 保留群组空目录\n"
+            "• 群组保持激活状态，无需重新激活\n"
+            "• /pay后正常显示\n\n"
+            "⚠️ **彻底删除群组**\n"
+            "• 删除整个群组目录结构\n"
+            "• 需要重新使用/upde激活群组\n"
+            "• 操作不可逆，请谨慎选择"
+        )
+        
+        try:
+            await update.callback_query.edit_message_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败 (主界面): {e}")
+            # 如果编辑失败，尝试发送新消息
+            try:
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=message_text,
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode='Markdown'
+                )
+            except Exception as e2:
+                logger.error(f"发送新消息也失败: {e2}")
+                # 最后尝试发送简单文本消息
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="🗑️ 清理功能选择\n\n请选择清理类型：\n\n🗑️ 清理群组数据\n⚠️ 彻底删除群组",
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
+                
+    except Exception as e:
+        logger.error(f"清理功能处理失败: {e}")
+        try:
+            await update.callback_query.edit_message_text(
+                "❌ 清理功能暂时不可用，请稍后重试。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except:
+            # 如果所有编辑都失败，记录错误
+            logger.error("无法编辑或发送任何消息")
+
+async def handle_cleanup_data_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """处理清理群组数据选择"""
+    try:
+        user_id = update.effective_user.id
+        
+        # 只有管理员可以使用清理功能
+        if not is_admin(user_id):
+            try:
+                await update.callback_query.edit_message_text(
+                    "❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e:
+                logger.error(f"编辑消息失败 (权限检查): {e}")
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            return
+        
+        # 获取所有群组
+        accessible_groups = get_accessible_groups(user_id)
+        
+        if not accessible_groups:
+            try:
+                await update.callback_query.edit_message_text(
+                    "❌ 没有可清理的群组。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e:
+                logger.error(f"编辑消息失败 (无群组): {e}")
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="❌ 没有可清理的群组。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            return
+        
+        # 创建群组选择键盘
+        keyboard = []
+        for group in accessible_groups:
+            if group['total_images'] > 0:
+                keyboard.append([
+                    InlineKeyboardButton(
+                        f"🗑️ {group['group_name']} ({group['total_images']}张)", 
+                        callback_data=f"cleanup_data_group_{group['group_id']}"
+                    )
+                ])
+        
+        keyboard.append([InlineKeyboardButton("🗑️ 清理所有群组数据", callback_data="cleanup_data_all_groups")])
+        keyboard.append([InlineKeyboardButton("🔙 返回清理选择", callback_data="cleanup_images")])
+        
+        message_text = (
+            "🗑️ 清理群组数据\n\n"
+            "✅ 清空JSON数据记录\n"
+            "✅ 删除所有图片文件和批次目录\n"
+            "✅ 保留群组空目录\n"
+            "✅ 群组保持激活状态，无需重新激活\n"
+            "✅ /pay后正常显示\n\n"
+            "请选择要清理数据的群组："
+        )
+        
+        try:
+            await update.callback_query.edit_message_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败 (群组选择): {e}")
+            try:
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text=message_text,
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
+            except Exception as e2:
+                logger.error(f"发送新消息也失败: {e2}")
+                await context.bot.send_message(
+                    chat_id=update.effective_chat.id,
+                    text="🗑️ 清理群组数据\n\n请选择要清理数据的群组：",
+                    reply_markup=InlineKeyboardMarkup(keyboard)
+                )
+                
+    except Exception as e:
+        logger.error(f"清理数据选择处理失败: {e}")
+        try:
+            await update.callback_query.edit_message_text(
+                "❌ 清理功能暂时不可用，请稍后重试。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except:
+            logger.error("无法编辑或发送任何消息")
+
+async def handle_cleanup_delete_select(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """处理彻底删除群组选择"""
     user_id = update.effective_user.id
     
     # 只有管理员可以使用清理功能
     if not is_admin(user_id):
-        await update.callback_query.edit_message_text(
-            "❌ 权限不足，只有管理员可以使用清理功能。",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
-        )
+        try:
+            await update.callback_query.edit_message_text(
+                "❌ 权限不足，只有管理员可以使用清理功能。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败: {e}")
+            try:
+                await update.callback_query.message.reply_text(
+                    "❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e2:
+                logger.error(f"发送新消息失败: {e2}")
         return
     
     # 获取所有群组
     accessible_groups = get_accessible_groups(user_id)
     
     if not accessible_groups:
-        await update.callback_query.edit_message_text(
-            "❌ 没有可清理的群组。",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
-        )
+        try:
+            await update.callback_query.edit_message_text(
+                "❌ 没有可删除的群组。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败: {e}")
+            try:
+                await update.callback_query.message.reply_text(
+                    "❌ 没有可删除的群组。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+                )
+            except Exception as e2:
+                logger.error(f"发送新消息失败: {e2}")
         return
     
     # 创建群组选择键盘
     keyboard = []
     for group in accessible_groups:
-        if group['total_images'] > 0:
-            keyboard.append([
-                InlineKeyboardButton(
-                    f"🗑️ {group['group_name']} ({group['total_images']}张)", 
-                    callback_data=f"cleanup_group_{group['group_id']}"
+        keyboard.append([
+            InlineKeyboardButton(
+                f"⚠️ {group['group_name']} ({group['total_images']}张)", 
+                callback_data=f"cleanup_delete_group_{group['group_id']}"
+            )
+        ])
+    
+    keyboard.append([InlineKeyboardButton("⚠️ 删除所有群组", callback_data="cleanup_delete_all_groups")])
+    keyboard.append([InlineKeyboardButton("🔙 返回清理选择", callback_data="cleanup_images")])
+    
+    try:
+        await update.callback_query.edit_message_text(
+            "⚠️ 彻底删除群组\n\n"
+            "❌ 删除整个群组目录结构\n"
+            "❌ 需要重新使用/upde激活群组\n"
+            "❌ 操作不可逆，请谨慎选择\n\n"
+            "请选择要彻底删除的群组：",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    except Exception as e:
+        logger.error(f"编辑消息失败: {e}")
+        try:
+            await update.callback_query.message.reply_text(
+                "⚠️ 彻底删除群组\n\n"
+                "❌ 删除整个群组目录结构\n"
+                "❌ 需要重新使用/upde激活群组\n"
+                "❌ 操作不可逆，请谨慎选择\n\n"
+                "请选择要彻底删除的群组：",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        except Exception as e2:
+            logger.error(f"发送新消息失败: {e2}")
+
+async def handle_cleanup_data_group_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
+    """确认清理群组数据"""
+    user_id = update.effective_user.id
+    
+    # 只有管理员可以使用清理功能
+    if not is_admin(user_id):
+        try:
+            await update.callback_query.edit_message_text(
+                "❌ 权限不足，只有管理员可以使用清理功能。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败: {e}")
+            try:
+                await update.callback_query.message.reply_text(
+                    "❌ 权限不足，只有管理员可以使用清理功能。",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
                 )
+            except Exception as e2:
+                logger.error(f"发送新消息失败: {e2}")
+        return
+    
+    # 加载群组数据获取群组名称
+    group_data = load_group_data(group_id)
+    group_name = group_data.get('group_name', group_id)
+    total_images = group_data.get('total_images', 0)
+    
+    # 创建确认键盘
+    keyboard = [
+        [InlineKeyboardButton("✅ 确认清理", callback_data=f"confirm_cleanup_data_{group_id}")],
+        [InlineKeyboardButton("❌ 取消操作", callback_data="cleanup_data_select")]
+    ]
+    
+    try:
+        await update.callback_query.edit_message_text(
+            f"🗑️ 确认清理群组数据\n\n"
+            f"群组：{group_name}\n"
+            f"图片数量：{total_images}张\n\n"
+            f"将执行以下操作：\n"
+            f"✅ 清空JSON数据记录\n"
+            f"✅ 删除所有图片文件和批次目录\n"
+            f"✅ 保留群组空目录\n"
+            f"✅ 群组保持激活状态，无需重新激活\n"
+            f"✅ /pay后正常显示\n\n"
+            f"⚠️ 此操作将永久删除{total_images}张图片文件！",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    except Exception as e:
+        logger.error(f"编辑消息失败: {e}")
+        try:
+            await update.callback_query.message.reply_text(
+                f"🗑️ 确认清理群组数据\n\n"
+                f"群组：{group_name}\n"
+                f"图片数量：{total_images}张\n\n"
+                f"将执行以下操作：\n"
+                f"✅ 清空JSON数据记录\n"
+                f"✅ 删除所有图片文件和批次目录\n"
+                f"✅ 保留群组空目录\n"
+                f"✅ 群组保持激活状态，无需重新激活\n"
+                f"✅ /pay后正常显示\n\n"
+                f"⚠️ 此操作将永久删除{total_images}张图片文件！",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        except Exception as e2:
+            logger.error(f"发送新消息失败: {e2}")
+
+async def handle_cleanup_delete_group_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
+    """确认彻底删除群组"""
+    user_id = update.effective_user.id
+    query = update.callback_query
+    
+    # 只有管理员可以使用清理功能
+    if not is_admin(user_id):
+        try:
+            await query.edit_message_text(
+                "❌ 权限不足，只有管理员可以使用清理功能。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        except Exception as e:
+            logger.error(f"编辑消息失败: {e}")
+            await query.message.reply_text(
+                "❌ 权限不足，只有管理员可以使用清理功能。",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="back_to_private")]])
+            )
+        return
+    
+    # 加载群组数据获取群组名称
+    group_data = load_group_data(group_id)
+    group_name = group_data.get('group_name', group_id)
+    total_images = group_data.get('total_images', 0)
+    
+    # 创建确认键盘
+    keyboard = [
+        [InlineKeyboardButton("⚠️ 确认删除", callback_data=f"confirm_cleanup_delete_{group_id}")],
+        [InlineKeyboardButton("❌ 取消操作", callback_data="cleanup_delete_select")]
+    ]
+    
+    try:
+        await query.edit_message_text(
+            f"⚠️ 确认彻底删除群组\n\n"
+            f"群组：{group_name}\n"
+            f"图片数量：{total_images}张\n\n"
+            f"将执行以下操作：\n"
+            f"❌ 删除整个群组目录结构\n"
+            f"❌ 需要重新使用/upde激活群组\n"
+            f"❌ 操作不可逆，请谨慎选择\n\n"
+            f"⚠️ 此操作将永久删除整个群组目录！\n"
+            f"⚠️ 删除后需要重新激活群组才能使用！",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    except Exception as e:
+        logger.error(f"编辑消息失败: {e}")
+        await query.message.reply_text(
+            f"⚠️ 确认彻底删除群组\n\n"
+            f"群组：{group_name}\n"
+            f"图片数量：{total_images}张\n\n"
+            f"将执行以下操作：\n"
+            f"❌ 删除整个群组目录结构\n"
+            f"❌ 需要重新使用/upde激活群组\n"
+            f"❌ 操作不可逆，请谨慎选择\n\n"
+            f"⚠️ 此操作将永久删除整个群组目录！\n"
+            f"⚠️ 删除后需要重新激活群组才能使用！",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+
+async def handle_cleanup_data_group(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
+    """执行清理群组数据操作（保留目录结构）"""
+    try:
+        # 加载群组数据获取群组名称
+        group_data = load_group_data(group_id)
+        group_name = group_data.get('group_name', group_id)
+        
+        # 获取群组目录路径
+        group_dir = os.path.join(BASE_DIR, f"group_{group_id}")
+        deleted_files = 0
+        deleted_batches = 0
+        
+        # 清理操作：删除文件但保留目录结构
+        if os.path.exists(group_dir):
+            # 遍历群组目录，删除所有文件和批次目录
+            for item in os.listdir(group_dir):
+                item_path = os.path.join(group_dir, item)
+                
+                if os.path.isfile(item_path):
+                    # 删除图片文件
+                    if item.endswith(('.jpg', '.jpeg', '.png', '.gif')):
+                        os.remove(item_path)
+                        deleted_files += 1
+                elif os.path.isdir(item_path):
+                    # 删除批次目录及其内部文件
+                    if item.startswith('batch_'):
+                        # 删除批次目录内的所有文件
+                        for batch_file in os.listdir(item_path):
+                            batch_file_path = os.path.join(item_path, batch_file)
+                            if os.path.isfile(batch_file_path):
+                                os.remove(batch_file_path)
+                                deleted_files += 1
+                        # 删除空的批次目录
+                        os.rmdir(item_path)
+                        deleted_batches += 1
+        
+        # 重置JSON数据但保留基础信息
+        reset_data = {
+            'group_id': group_id,
+            'group_name': group_name,
+            'activated': True,  # 保持激活状态
+            'total_images': 0,  # 重置图片计数
+            'batches': {},      # 清空批次数据
+            'last_updated': datetime.now().isoformat()  # 更新清理时间
+        }
+        
+        # 保存重置后的数据
+        save_group_data(group_id, reset_data)
+        
+        # 清除缓存
+        if group_id in group_data_cache:
+            del group_data_cache[group_id]
+        invalidate_groups_cache()
+        
+        # 显示清理结果
+        try:
+            await update.callback_query.edit_message_text(
+                f"✅ 群组数据清理完成\n\n"
+                f"群组：{group_name}\n"
+                f"删除文件：{deleted_files}个\n"
+                f"删除批次：{deleted_batches}个\n\n"
+                f"✅ 群组目录结构已保留\n"
+                f"✅ 群组保持激活状态\n"
+                f"✅ 可以继续使用/pay命令\n"
+                f"✅ 可以继续上传新图片",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+        except Exception as edit_error:
+            logger.error(f"编辑消息失败: {edit_error}")
+            await update.callback_query.message.reply_text(
+                f"✅ 群组数据清理完成\n\n"
+                f"群组：{group_name}\n"
+                f"删除文件：{deleted_files}个\n"
+                f"删除批次：{deleted_batches}个\n\n"
+                f"✅ 群组目录结构已保留\n"
+                f"✅ 群组保持激活状态\n"
+                f"✅ 可以继续使用/pay命令\n"
+                f"✅ 可以继续上传新图片",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+        
+    except Exception as e:
+        logger.error(f"清理群组数据失败: {e}")
+        try:
+            await update.callback_query.edit_message_text(
+                f"❌ 清理群组数据失败：{str(e)}",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+        except Exception as edit_error:
+            logger.error(f"编辑错误消息失败: {edit_error}")
+            await update.callback_query.message.reply_text(
+                f"❌ 清理群组数据失败：{str(e)}",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+
+async def handle_cleanup_delete_group(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
+    """执行彻底删除群组操作（删除整个目录）"""
+    try:
+        # 加载群组数据获取群组名称
+        group_data = load_group_data(group_id)
+        group_name = group_data.get('group_name', group_id)
+        total_images = group_data.get('total_images', 0)
+        
+        # 获取群组目录路径
+        group_dir = os.path.join(BASE_DIR, f"group_{group_id}")
+        
+        # 彻底删除整个群组目录
+        if os.path.exists(group_dir):
+            import shutil
+            shutil.rmtree(group_dir)
+        
+        # 清除缓存
+        if group_id in group_data_cache:
+            del group_data_cache[group_id]
+        invalidate_groups_cache()
+        
+        # 显示删除结果
+        await update.callback_query.edit_message_text(
+            f"⚠️ 群组彻底删除完成\n\n"
+            f"群组：{group_name}\n"
+            f"删除图片：{total_images}张\n\n"
+            f"❌ 整个群组目录已删除\n"
+            f"❌ 群组已从系统中移除\n"
+            f"❌ 需要重新使用/upde激活群组\n"
+            f"❌ 操作不可逆",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
             ])
-    
-    keyboard.append([InlineKeyboardButton("🗑️ 清理所有群组", callback_data="cleanup_all_groups")])
-    keyboard.append([InlineKeyboardButton("🔙 返回", callback_data="back_to_private")])
-    
-    await update.callback_query.edit_message_text(
-        "🗑️ 清理群组图片\n"
-        "⚠️ 警告：此操作将永久删除图片文件！\n"
-        "请选择要清理的群组：",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+        )
+        
+    except Exception as e:
+        logger.error(f"彻底删除群组失败: {e}")
+        await update.callback_query.edit_message_text(
+            f"❌ 彻底删除群组失败：{str(e)}",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+            ])
+        )
 
 async def handle_cleanup_group(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
     """清理指定群组的图片 - 原子性操作，同时删除JSON数据和所有文件"""
@@ -1193,8 +1693,12 @@ async def handle_pay_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         # 情况2: 数据存在但缺少 is_active 字段（旧版本数据迁移）
         elif "is_active" not in group_data:
             logger.info(f"群组 {group_id} 数据文件缺少 is_active 字段，执行数据迁移")
+            # 优先检查旧版本的 activated 字段
+            if group_data.get("activated", False):
+                group_data["is_active"] = True
+                logger.info(f"群组 {group_id} 检测到旧版本激活标记，设置为激活状态")
             # 如果有批次数据或图片数据，说明群组曾经被激活过，设置为激活状态
-            if group_data.get("batches") or group_data.get("total_images", 0) > 0:
+            elif group_data.get("batches") or group_data.get("total_images", 0) > 0:
                 group_data["is_active"] = True
                 logger.info(f"群组 {group_id} 检测到历史数据，自动设置为激活状态")
             else:
@@ -1703,12 +2207,15 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
     # 定义只能在私聊中使用的功能
     private_only_callbacks = [
         "upload_images", "view_all_groups", "cleanup_images", "show_groups", 
-        "back_to_private", "admin_direct_send", "cleanup_all_groups"
+        "back_to_private", "admin_direct_send", "cleanup_all_groups",
+        "cleanup_data_select", "cleanup_delete_select", "back_to_cleanup"
     ]
     
     # 定义只能在私聊中使用的回调前缀
     private_only_prefixes = [
-        "upload_to_group_", "view_group_detail_", "cleanup_group_", "admin_select_group_"
+        "upload_to_group_", "view_group_detail_", "cleanup_group_", "admin_select_group_",
+        "cleanup_data_group_confirm_", "cleanup_delete_group_confirm_", 
+        "cleanup_data_group_", "cleanup_delete_group_"
     ]
     
     try:
@@ -1827,6 +2334,25 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             await handle_cleanup_group(update, context, group_id)
         elif data == "cleanup_all_groups":
             await handle_cleanup_all_groups(update, context)
+        # 新增清理功能回调处理
+        elif data == "cleanup_data_select":
+            await handle_cleanup_data_select(update, context)
+        elif data == "cleanup_delete_select":
+            await handle_cleanup_delete_select(update, context)
+        elif data.startswith("cleanup_data_group_confirm_"):
+            group_id = data.replace("cleanup_data_group_confirm_", "")
+            await handle_cleanup_data_group_confirm(update, context, group_id)
+        elif data.startswith("cleanup_delete_group_confirm_"):
+            group_id = data.replace("cleanup_delete_group_confirm_", "")
+            await handle_cleanup_delete_group_confirm(update, context, group_id)
+        elif data.startswith("cleanup_data_group_"):
+            group_id = data.replace("cleanup_data_group_", "")
+            await handle_cleanup_data_group(update, context, group_id)
+        elif data.startswith("cleanup_delete_group_"):
+            group_id = data.replace("cleanup_delete_group_", "")
+            await handle_cleanup_delete_group(update, context, group_id)
+        elif data == "back_to_cleanup":
+            await handle_cleanup_images(update, context)
             
     except Exception as e:
         logger.error(f"处理回调查询失败: {e}")
