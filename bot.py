@@ -19,8 +19,6 @@ from apscheduler.triggers.cron import CronTrigger
 import pytz
 # 导入账单下载模块
 from bill_download import handle_bill_download
-# 导入图片发送模块
-from image_sender import register_image_handlers
 from dotenv import load_dotenv
 load_dotenv()
 # ==== 配置区 ====
@@ -2027,12 +2025,8 @@ if __name__ == "__main__":
             except Exception as e:
                 logger.error(f"发送错误消息失败: {e}")
 
-    # 注册财务系统处理器
     for handler in handlers:
         application.add_handler(handler)
-
-    # 注册图片发送模块处理器
-    register_image_handlers(application)
 
     # 注册全局错误处理器
     application.add_error_handler(error_handler)
