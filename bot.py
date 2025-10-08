@@ -689,7 +689,7 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "添加操作员 @用户名\n"
             "移除操作员 @用户名\n\n"
             "/upde    激活发图功能"
-            "/pay     查看图片发送菜单\n"
+            "/pay     图片发送菜单\n"
             "📊 实时账单 - 查看详细账单\n"
             "👤 操作人   - 查看管理员\n"
             "⚠️ 删除账单 - 清除所有数据\n"

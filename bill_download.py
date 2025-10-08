@@ -293,7 +293,7 @@ def generate_dual_mode_bill(chat_id):
             return None
         
         # 构建账单内容
-        bill = ["<b>═══ 双模式财务账单报告 ═══</b>"]
+        bill = ["<b>═══ 财务账单报告 ═══</b>"]
         bill.append(f"<b>生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</b>")
         bill.append("")
         
@@ -303,11 +303,11 @@ def generate_dual_mode_bill(chat_id):
             days_data = mode_data.get("days_data", [])
             
             if mode == "rmb":
-                bill.append("<b>【人民币模式数据】</b>")
+                bill.append("<b>═══════════════════【人民币模式数据】═══════════════════</b>")
                 exchange_rate = rmb_exchange_rate
                 currency_symbol = "元"
             else:
-                bill.append("<b>【汇率模式数据】</b>")
+                bill.append("<b>═══════════════════【汇率模式数据】═══════════════════</b>")
                 exchange_rate = rate_exchange_rate
                 currency_symbol = "U"
             
@@ -463,7 +463,7 @@ def generate_dual_mode_bill(chat_id):
             # 在人民币模式和汇率模式之间添加分割线
             if mode == "rmb":
                 bill.append("")
-                bill.append("──────────────────────────────────────────────")
+                bill.append("════════════════════════════════════════════════════════════════════════════")
                 bill.append("")
         
         bill.append("<b>═══════════════════</b>")
@@ -546,7 +546,7 @@ def generate_txt_file(chat_id, user_info, filename):
             f"▪ 群组ID: {chat_id}",
             f"▪ 操作人: {username}",
             f"▪ 生成时间: {current_time}",
-            "═══"
+            "════════════════════════════"
         ]
         
         # 组合完整内容

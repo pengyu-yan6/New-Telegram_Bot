@@ -2046,7 +2046,7 @@ async def send_single_image(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         # 发送菜单消息
         menu_message = await context.bot.send_message(
             chat_id=group_id,
-            text=f"🖼️ 第 {image_index + 1}/{total_images} 张图片已发送",
+            text=f"🖼️ 第 {image_index + 1}/{total_images} 张已发送",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
         
@@ -2056,7 +2056,7 @@ async def send_single_image(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         # 启动自动删除计时器（10分钟后删除）
         asyncio.create_task(auto_delete_single_image(group_id, [sent_message, menu_message], image_path))
         
-        await update.callback_query.answer("✅ 图片发送成功！", show_alert=True)
+        await update.callback_query.answer("✅ 发送成功！", show_alert=True)
         
     except Exception as e:
         logger.error(f"发送单张图片失败: {e}")
@@ -2075,7 +2075,7 @@ async def handle_send_success(update: Update, context: ContextTypes.DEFAULT_TYPE
         next_batch = current_index + 1
         
         # 显示发送进度
-        progress_msg = f"📊 已发送 {current_index}/{total_batches} 组图片"
+        progress_msg = f"📊 已发送 {current_index}/{total_batches} 组"
         
         if next_batch <= total_batches:
             # 显示下一组
@@ -2092,7 +2092,7 @@ async def handle_send_success(update: Update, context: ContextTypes.DEFAULT_TYPE
         next_image = current_index + 1
         
         # 显示发送进度
-        progress_msg = f"📊 已发送 {current_index + 1}/{total_images} 张图片"
+        progress_msg = f"📊 已发送 {current_index + 1}/{total_images} 张"
         
         if next_image < total_images:
             # 显示下一张
