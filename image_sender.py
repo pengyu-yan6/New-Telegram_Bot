@@ -2001,9 +2001,6 @@ async def send_batch_images(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         
         await update.callback_query.answer("✅ 图片发送成功！", show_alert=True)
         
-        # 发送成功后显示下一组
-        await handle_send_success(update, context, group_id, 'batch', batch_num)
-        
     except Exception as e:
         logger.error(f"发送批次图片失败: {e}")
         await update.callback_query.answer("❌ 发送失败，请重试。", show_alert=True)
@@ -2060,9 +2057,6 @@ async def send_single_image(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         asyncio.create_task(auto_delete_single_image(group_id, [sent_message, menu_message], image_path))
         
         await update.callback_query.answer("✅ 图片发送成功！", show_alert=True)
-        
-        # 发送成功后显示下一张
-        await handle_send_success(update, context, group_id, 'single', image_index)
         
     except Exception as e:
         logger.error(f"发送单张图片失败: {e}")

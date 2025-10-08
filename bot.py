@@ -671,7 +671,8 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📥下载账单 - 可选择三种格式账单\n"
             "🔄切换模式- 切换回U模式\n\n"
             "【高级功能】\n"
-            "发送带指令的图片（如描述写'+100'）\n\n"
+            "发送带指令的图片（如描述写'+100'）\n"
+            "/ikun 启动发送图片管理菜单\n\n"
             "【客服支持】\n"
             f"遇到问题请联系: {YOUR_CONTACT}"
         )
@@ -687,7 +688,8 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "汇率-0.2 下调汇率\n"
             "添加操作员 @用户名\n"
             "移除操作员 @用户名\n\n"
-
+            "/upde    激活发图功能"
+            "/pay     查看图片发送菜单\n"
             "📊 实时账单 - 查看详细账单\n"
             "👤 操作人   - 查看管理员\n"
             "⚠️ 删除账单 - 清除所有数据\n"
