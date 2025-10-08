@@ -377,7 +377,6 @@ async def handle_upde_command(update: Update, context: ContextTypes.DEFAULT_TYPE
                 f"✅ 群组激活成功！\n"
                 f"群组ID: {group_id}\n"
                 f"群组名称: {group_name}\n"
-                f"现在您可以在私聊中使用图片上传功能。\n"
                 f"使用 /pay 命令查看图片发送菜单。"
             )
             logger.info(f"群组 {group_id} 已被用户 {user_id} 激活")
