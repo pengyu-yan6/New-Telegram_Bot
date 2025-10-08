@@ -416,38 +416,50 @@ async def handle_ikun_command(update: Update, context: ContextTypes.DEFAULT_TYPE
         accessible_groups = get_accessible_groups(user_id)
         logger.info(f"管理员 {user_id} 可访问 {len(accessible_groups)} 个群组")
         
-        if not accessible_groups:
-            logger.warning(f"管理员 {user_id} 没有可访问的群组")
-            await update.message.reply_text(
-                "❌ 您还没有访问任何群组的权限。\n"
-                "请先在群组中使用 /upde 命令激活机器人。"
-            )
-            return
-        
         # 创建管理员功能键盘
         keyboard = []
         
-        # 管理员专用功能
+        # 管理员专用功能 - 始终可用
         keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
-        keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
-        keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
-        keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
         
-        # 显示可访问的群组列表
-        keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
-        
-        for group in accessible_groups[:5]:  # 限制显示前5个群组
-            status = "✅" if group["is_active"] else "❌"
-            keyboard.append([
-                InlineKeyboardButton(
-                    f"{status} {group['group_name']} ({group['total_images']}张)", 
-                    callback_data=f"select_group_{group['group_id']}"
-                )
-            ])
+        if accessible_groups:
+            # 有可访问群组时显示的功能
+            keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
+            keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
+            keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
+            
+            # 显示可访问的群组列表
+            keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
+            
+            for group in accessible_groups[:5]:  # 限制显示前5个群组
+                status = "✅" if group["is_active"] else "❌"
+                keyboard.append([
+                    InlineKeyboardButton(
+                        f"{status} {group['group_name']} ({group['total_images']}张)", 
+                        callback_data=f"select_group_{group['group_id']}"
+                    )
+                ])
+            
+            welcome_message = (
+                "🎯 管理员控制面板\n"
+                "欢迎使用图片发送系统管理界面："
+            )
+        else:
+            # 没有可访问群组时的提示和基础功能
+            keyboard.append([InlineKeyboardButton("ℹ️ 如何激活群组", callback_data="show_activation_help")])
+            
+            welcome_message = (
+                "🎯 管理员控制面板\n"
+                "当前没有可访问的群组。\n\n"
+                "💡 要开始使用，请：\n"
+                "1. 将机器人添加到群组\n"
+                "2. 在群组中使用 /upde 命令激活\n"
+                "3. 返回此界面上传和管理图片\n\n"
+                "您仍可以使用以下功能："
+            )
         
         await update.message.reply_text(
-            "🎯 管理员控制面板\n"
-            "欢迎使用图片发送系统管理界面：",
+            welcome_message,
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
         logger.info(f"成功为管理员 {user_id} 显示管理界面")
@@ -524,49 +536,84 @@ async def show_private_menu_callback(update: Update, context: ContextTypes.DEFAU
     # 获取用户可访问的群组
     accessible_groups = get_accessible_groups(user_id)
     
-    if not accessible_groups:
-        await update.callback_query.edit_message_text(
-            "❌ 您还没有访问任何群组的权限。\n"
-            "请先在群组中使用 /upde 命令激活机器人。"
-        )
-        return
-    
     # 创建功能键盘
     keyboard = []
     
     # 管理员专用功能
     if is_admin(user_id):
+        # 管理员专用功能 - 始终可用
         keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
-        keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
-        keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
-        keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
+        
+        if accessible_groups:
+            # 有可访问群组时显示的功能
+            keyboard.append([InlineKeyboardButton("👁️ 查看所有群组图片", callback_data="view_all_groups")])
+            keyboard.append([InlineKeyboardButton("🚀 直接发送到群组", callback_data="admin_direct_send")])
+            keyboard.append([InlineKeyboardButton("🗑️ 清理群组图片", callback_data="cleanup_images")])
+            
+            # 显示可访问的群组列表
+            keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
+            
+            for group in accessible_groups[:5]:  # 限制显示前5个群组
+                status = "✅" if group["is_active"] else "❌"
+                keyboard.append([
+                    InlineKeyboardButton(
+                        f"{status} {group['group_name']} ({group['total_images']}张)", 
+                        callback_data=f"select_group_{group['group_id']}"
+                    )
+                ])
+            
+            welcome_message = (
+                "🎯 管理员控制面板\n"
+                "欢迎使用图片发送系统管理界面："
+            )
+        else:
+            # 没有可访问群组时的提示和基础功能
+            keyboard.append([InlineKeyboardButton("ℹ️ 如何激活群组", callback_data="show_activation_help")])
+            
+            welcome_message = (
+                "🎯 管理员控制面板\n"
+                "当前没有可访问的群组。\n\n"
+                "💡 要开始使用，请：\n"
+                "1. 将机器人添加到群组\n"
+                "2. 在群组中使用 /upde 命令激活\n"
+                "3. 返回此界面上传和管理图片\n\n"
+                "您仍可以使用以下功能："
+            )
     else:
         # 授权用户功能
-        keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
-    
-    # 显示可访问的群组列表
-    keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
-    
-    for group in accessible_groups[:5]:  # 限制显示前5个群组
-        status = "✅" if group["is_active"] else "❌"
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{status} {group['group_name']} ({group['total_images']}张)", 
-                callback_data=f"select_group_{group['group_id']}"
+        if accessible_groups:
+            keyboard.append([InlineKeyboardButton("📤 上传图片", callback_data="upload_images")])
+            # 显示可访问的群组列表
+            keyboard.append([InlineKeyboardButton("📋 可访问群组列表", callback_data="show_groups")])
+            
+            for group in accessible_groups[:5]:  # 限制显示前5个群组
+                status = "✅" if group["is_active"] else "❌"
+                keyboard.append([
+                    InlineKeyboardButton(
+                        f"{status} {group['group_name']} ({group['total_images']}张)", 
+                        callback_data=f"select_group_{group['group_id']}"
+                    )
+                ])
+            
+            welcome_message = (
+                "🎯 图片发送系统\n"
+                "请选择功能或群组："
             )
-        ])
+        else:
+            welcome_message = (
+                "❌ 您还没有访问任何群组的权限。\n"
+                "请先在群组中使用 /upde 命令激活机器人。"
+            )
     
     try:
         await update.callback_query.edit_message_text(
-            "🎯 图片发送系统\n"
-            "请选择功能或群组：",
+            welcome_message,
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
     except Exception as e:
         # 如果编辑失败，发送新消息
         await update.callback_query.message.reply_text(
-            "🎯 图片发送系统\n"
-            "请选择功能或群组：",
+            welcome_message,
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
 
@@ -2168,6 +2215,60 @@ def clear_user_state(user_id):
 
 # ================== 管理员直接发送功能 ==================
 
+async def handle_show_activation_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """显示群组激活帮助信息"""
+    query = update.callback_query
+    user_id = query.from_user.id
+    
+    # 验证管理员权限
+    if not is_admin(user_id):
+        try:
+            await query.edit_message_text("❌ 您没有权限使用此功能。")
+        except Exception as e:
+            logger.error(f"编辑消息失败: {e}")
+            await query.message.reply_text("❌ 您没有权限使用此功能。")
+        return
+    
+    help_text = (
+        "📖 **群组激活帮助指南**\n\n"
+        "🔧 **如何激活新群组：**\n"
+        "1️⃣ 将机器人添加到目标群组\n"
+        "2️⃣ 确保机器人有发送消息权限\n"
+        "3️⃣ 在群组中发送 `/upde` 命令\n"
+        "4️⃣ 机器人会自动创建群组目录和配置\n\n"
+        "💡 **激活成功后：**\n"
+        "• 群组会出现在管理界面中\n"
+        "• 可以上传和管理该群组的图片\n"
+        "• 群组成员可以使用 `/pay` 命令浏览图片\n\n"
+        "⚠️ **注意事项：**\n"
+        "• 只有管理员可以激活群组\n"
+        "• 每个群组需要单独激活\n"
+        "• 激活后的群组数据会持久保存\n\n"
+        "🔄 **重新激活已删除的群组：**\n"
+        "如果误删了群组目录，只需重新执行激活步骤即可"
+    )
+    
+    keyboard = [
+        [InlineKeyboardButton("🔙 返回管理面板", callback_data="back_to_private")]
+    ]
+    
+    try:
+        await query.edit_message_text(
+            help_text,
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            parse_mode='Markdown'
+        )
+    except Exception as e:
+        logger.error(f"编辑消息失败: {e}")
+        try:
+            await query.message.reply_text(
+                help_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        except Exception as e2:
+            logger.error(f"发送新消息也失败: {e2}")
+
 async def handle_admin_direct_send(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """管理员直接发送图片到群组"""
     user_id = update.effective_user.id
@@ -2353,6 +2454,8 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             await handle_cleanup_delete_group(update, context, group_id)
         elif data == "back_to_cleanup":
             await handle_cleanup_images(update, context)
+        elif data == "show_activation_help":
+            await handle_show_activation_help(update, context)
             
     except Exception as e:
         logger.error(f"处理回调查询失败: {e}")
