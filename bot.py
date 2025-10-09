@@ -121,8 +121,8 @@ RATE_INCREASE_PATTERN = r'^汇率\+(\d+\.?\d*)$'  # 匹配 汇率+0.2
 RATE_DECREASE_PATTERN = r'^汇率-(\d+\.?\d*)$'  # 匹配 汇率-0.2
 FEE_PATTERN = r'^费率\s*(\d+\.?\d*)$'  # 匹配 费率6
 DURATION_PATTERN = r'^(\d+)([dh]?)$'  # 匹配时长格式 3d/12h/72
-ADD_OPERATOR_PATTERN = r'^添加操作员\s*(@\w+|\d+)$'  # 匹配 添加操作员 @username
-REMOVE_OPERATOR_PATTERN = r'^移除操作员\s*(@\w+|\d+)$'  # 匹配 移除操作员 @username
+ADD_OPERATOR_PATTERN = r'^添加\s*(@\w+|\d+)$'  # 匹配 添加 @username
+REMOVE_OPERATOR_PATTERN = r'^移除\s*(@\w+|\d+)$'  # 匹配 移除操作员 @username
 
 # ================
 
@@ -667,8 +667,8 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "汇率7.38   设置汇率\n"
             "费率6        设置手续费\n\n"
             "【管理命令】\n"
-            "添加操作员 @用户名\n"
-            "移除操作员 @用户名\n"
+            "添加 @用户名\n"
+            "移除 @用户名\n"
             "/add @用户名  添加操作员\n"
             "/sub @用户名  移除操作员\n"
             "/adda @用户名 时长  临时授权\n"
@@ -697,8 +697,8 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "费率6    设置手续费\n"
             "汇率+0.2 上调汇率\n"
             "汇率-0.2 下调汇率\n"
-            "添加操作员 @用户名\n"
-            "移除操作员 @用户名\n\n"
+            "添加 @用户名\n"
+            "移除 @用户名\n\n"
             "/upde    激活发图功能"
             "/pay     图片发送菜单\n"
             "📊 实时账单 - 查看详细账单\n"
@@ -912,7 +912,7 @@ async def handle_chinese_add_operator(update: Update, context: ContextTypes.DEFA
         text = update.message.text
         match = re.match(ADD_OPERATOR_PATTERN, text)
         if not match:
-            await update.message.reply_text("❌ 格式错误\n用法：添加操作员 @用户名 或 添加操作员 用户ID", 
+            await update.message.reply_text("❌ 格式错误\n用法：添加 @用户名 或 添加 用户ID",
                                           reply_markup=get_keyboard(chat_id))
             return
         
@@ -1135,11 +1135,11 @@ async def handle_add_operator_button(update: Update, context: ContextTypes.DEFAU
         # 提示用户使用即时指令格式
         await update.message.reply_text(
             "📝 请使用以下格式添加操作员：\n\n"
-            "• 添加操作员 @用户名\n"
-            "• 添加操作员 用户ID\n\n"
+            "• 添加 @用户名\n"
+            "• 添加 用户ID\n\n"
             "示例：\n"
-            "添加操作员 @zhangsan\n"
-            "添加操作员 123456789\n\n"
+            "添加 @zhangsan\n"
+            "添加 123456789\n\n"
             "注意：只有群组管理员才能被添加为操作员",
             reply_markup=get_keyboard(chat_id)
         )
@@ -2021,7 +2021,7 @@ if __name__ == "__main__":
         MessageHandler(filters.Regex(r"^📥 下载账单$"), handle_bill_download),  # 账单下载按钮处理器
         MessageHandler(filters.Regex(r"^👤 操作人$"), handle_show_operators),
         MessageHandler(filters.Regex(r"^🔄 切换模式$"), handle_switch_mode),
-        MessageHandler(filters.Regex(r"^添加操作员$"), handle_add_operator_button),
+        MessageHandler(filters.Regex(r"^添加$"), handle_add_operator_button),
     ]
 
     # 添加全局错误处理器函数
