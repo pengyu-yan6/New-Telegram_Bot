@@ -24,7 +24,7 @@ from image_sender import register_image_handlers
 from dotenv import load_dotenv
 load_dotenv()
 # ==== 配置区 ====
-AUTHOR_ID = os.getenv("authapp_idcqcny")  # 👇替换为你的数字ID
+AUTHOR_ID = int(os.getenv("authapp_idcqcny"))  # 👇替换为你的数字ID，确保转换为整数类型进行正确比较
 BOT_TOKEN = os.getenv("token_telegram_bot")  # 👇替换为机器人Token
 YOUR_CONTACT = "https://t.me/CGSSSC"  # 👇替换为你的联系方式
 # ================
@@ -457,6 +457,10 @@ async def add_temporary_access(update: Update, context: ContextTypes.DEFAULT_TYP
                                                 reply_markup=get_keyboard(chat_id))
                 return
 
+        # 用户解析部分
+        target_id = None
+        target_name = None
+        
         try:
             if target.startswith('@'):
                 user = await context.bot.get_chat(target)
@@ -473,7 +477,14 @@ async def add_temporary_access(update: Update, context: ContextTypes.DEFAULT_TYP
                 await update.message.reply_text("❌ 格式错误\n请输入用户ID或@用户名",
                                                 reply_markup=get_keyboard(chat_id))
                 return
+        except Exception as e:
+            logger.error(f"用户解析失败: {str(e)}", exc_info=True)
+            await update.message.reply_text(f"❌ 找不到用户: {target}",
+                                            reply_markup=get_keyboard(chat_id))
+            return
 
+        # 授权处理部分
+        try:
             expires_at = (datetime.now(tz) + timedelta(hours=total_hours)).isoformat()
 
             # 添加到所有者数据
@@ -505,8 +516,8 @@ async def add_temporary_access(update: Update, context: ContextTypes.DEFAULT_TYP
                 f"该用户现在可以将机器人添加到群组中使用",
                 reply_markup=get_keyboard(chat_id))
         except Exception as e:
-            logger.error(f"用户解析失败: {str(e)}", exc_info=True)
-            await update.message.reply_text(f"❌ 找不到用户: {target}",
+            logger.error(f"授权数据处理失败: {str(e)}", exc_info=True)
+            await update.message.reply_text(f"❌ 授权处理时出错: {str(e)}",
                                             reply_markup=get_keyboard(chat_id))
 
     except Exception as e:
