@@ -1498,7 +1498,7 @@ async def handle_cleanup_group(update: Update, context: ContextTypes.DEFAULT_TYP
                 
                 if os.path.isfile(item_path):
                     # 收集图片文件
-                    if item.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp','.mp4','.svg')):
+                    if item.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp','.mp4','.svg','.ico')):
                         files_to_delete.append(item_path)
                 elif os.path.isdir(item_path):
                     # 收集批次目录及其内部文件

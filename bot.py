@@ -439,7 +439,7 @@ async def carry_over_task():
                 }
 
                 # 清理3天前的历史记录
-                three_days_ago = (now - timedelta(days=None)).strftime("%Y-%m-%d")
+                three_days_ago = (now - timedelta(days=3)).strftime("%Y-%m-%d")
                 mode_data["history"] = {k: v for k, v in mode_data["history"].items() if k >= three_days_ago}
                 
                 # 重置当日数据
