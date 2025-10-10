@@ -19,7 +19,7 @@ def get_bot_functions():
         get_display_mode, 
         get_exchange_rate_for_mode, 
         get_daily_initial_value,
-        check_permission,
+        check_authorized_user_permission,  # 修改：使用支持授权用户的权限检查函数
         get_keyboard,
         tz
     )
@@ -28,7 +28,7 @@ def get_bot_functions():
         'get_display_mode': get_display_mode,
         'get_exchange_rate_for_mode': get_exchange_rate_for_mode,
         'get_daily_initial_value': get_daily_initial_value,
-        'check_permission': check_permission,
+        'check_permission': check_authorized_user_permission,  # 修改：使用支持授权用户的权限检查函数
         'get_keyboard': get_keyboard,
         'tz': tz
     }

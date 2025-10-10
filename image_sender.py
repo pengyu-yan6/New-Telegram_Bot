@@ -692,9 +692,22 @@ async def handle_photo_upload(update: Update, context: ContextTypes.DEFAULT_TYPE
         if 'uploaded_files' not in user_state:
             user_state['uploaded_files'] = []
         
-        # 计算当前图片应该放在哪个批次（从0开始计数）
+        # 获取现有群组数据中的最大批次编号
+        group_data = load_group_data(group_id)
+        batches = group_data.get("batches", {})
+        max_batch_num = 0
+        for batch_key in batches.keys():
+            if batch_key.startswith("batch_"):
+                try:
+                    batch_num = int(batch_key.split("_")[1])
+                    max_batch_num = max(max_batch_num, batch_num)
+                except (IndexError, ValueError):
+                    continue
+        
+        # 计算当前图片应该放在哪个批次（基于现有最大批次编号）
         uploaded_count = len(user_state['uploaded_files'])
-        current_batch_num = (uploaded_count // 5) + 1  # 批次编号从1开始
+        current_batch_offset = uploaded_count // 5  # 当前上传会话中的批次偏移量
+        current_batch_num = max_batch_num + current_batch_offset + 1  # 基于现有最大批次编号递增
         batch_key = f"batch_{current_batch_num:03d}"
         
         # 创建批次目录（如果不存在）
@@ -1568,6 +1581,75 @@ async def handle_cleanup_group(update: Update, context: ContextTypes.DEFAULT_TYP
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="cleanup_images")]])
         )
 
+async def handle_cleanup_delete_all_groups(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """彻底删除所有群组 - 删除整个群组目录结构"""
+    try:
+        accessible_groups = get_accessible_groups(update.effective_user.id)
+        total_deleted_images = 0
+        deleted_groups = 0
+        failed_groups = 0
+        
+        for group in accessible_groups:
+            group_id = group['group_id']
+            group_name = group.get('group_name', group_id)
+            total_images = group.get('total_images', 0)
+            group_dir = os.path.join(BASE_DIR, f"group_{group_id}")
+            
+            try:
+                # 彻底删除整个群组目录
+                if os.path.exists(group_dir):
+                    import shutil
+                    shutil.rmtree(group_dir)
+                
+                # 清除缓存
+                if group_id in group_data_cache:
+                    del group_data_cache[group_id]
+                
+                total_deleted_images += total_images
+                deleted_groups += 1
+                logger.info(f"群组 {group_name} 彻底删除完成: {total_images} 张图片")
+                
+            except Exception as group_error:
+                failed_groups += 1
+                logger.error(f"删除群组 {group_name} 失败: {group_error}")
+                continue  # 继续处理下一个群组
+        
+        # 清除群组缓存
+        invalidate_groups_cache()
+        
+        # 显示删除结果
+        if failed_groups == 0:
+            await update.callback_query.edit_message_text(
+                f"⚠️ 全部群组彻底删除完成\n\n"
+                f"删除群组: {deleted_groups} 个\n"
+                f"删除图片: {total_deleted_images} 张\n\n"
+                f"❌ 所有群组目录已删除\n"
+                f"❌ 所有群组已从系统中移除\n"
+                f"❌ 需要重新使用/upde激活群组\n"
+                f"❌ 操作不可逆",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+        else:
+            await update.callback_query.edit_message_text(
+                f"⚠️ 删除部分完成\n"
+                f"成功删除: {deleted_groups} 个群组\n"
+                f"失败群组: {failed_groups} 个\n"
+                f"删除图片: {total_deleted_images} 张\n"
+                f"请检查日志了解失败原因",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔙 返回管理界面", callback_data="back_to_private")]
+                ])
+            )
+        
+    except Exception as e:
+        logger.error(f"删除所有群组失败: {e}")
+        await update.callback_query.edit_message_text(
+            f"❌ 删除失败: {str(e)}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回", callback_data="cleanup_images")]])
+        )
+
 async def handle_cleanup_all_groups(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """清理所有群组的图片 - 原子性操作，同时删除JSON数据和所有文件"""
     try:
@@ -2429,6 +2511,10 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
         elif data == "cleanup_all_groups":
             await handle_cleanup_all_groups(update, context)
         # 新增清理功能回调处理
+        elif data == "cleanup_data_all_groups":
+            await handle_cleanup_all_groups(update, context)
+        elif data == "cleanup_delete_all_groups":
+            await handle_cleanup_delete_all_groups(update, context)
         elif data == "cleanup_data_select":
             await handle_cleanup_data_select(update, context)
         elif data == "cleanup_delete_select":

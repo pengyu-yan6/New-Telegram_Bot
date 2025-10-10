@@ -71,7 +71,7 @@ def get_exchange_rate_for_mode(chat_id, mode):
     group = get_group_data(chat_id)
     if mode == "rate":
         # 汇率模式：使用汇率模式专用汇率
-        return Decimal(group.get("exchange_rate", "7.38"))
+        return Decimal(group.get("exchange_rate", "8"))
     else:
         # 人民币模式：使用人民币模式专用汇率
         return Decimal(group.get("exchange_rate_rmb", "7.38"))
@@ -90,26 +90,24 @@ def format_amount_with_mode(amount, exchange_rate, mode):
 # ==== 键盘布局 ====
 def get_keyboard(chat_id=None):
     """获取键盘布局，根据聊天类型显示不同按钮"""
-    if chat_id and chat_id > 0:  # 私聊
-        return ReplyKeyboardMarkup(
-            keyboard=[
-                [KeyboardButton("🆘 联系客服"), KeyboardButton("📊 实时账单")],
-                [KeyboardButton("📥 下载账单"), KeyboardButton("⚠️ 删除账单")],
-                [KeyboardButton("👤 操作人"), KeyboardButton("🔄 切换模式")],
-                [KeyboardButton("/start")]
-            ],
-            resize_keyboard=True
-        )
-    else:  # 群聊
-        return ReplyKeyboardMarkup(
-            keyboard=[
-                [KeyboardButton("🆘 联系客服"), KeyboardButton("📊 实时账单")],
-                [KeyboardButton("📥 下载账单"), KeyboardButton("⚠️ 删除账单")],
-                [KeyboardButton("👤 操作人"), KeyboardButton("🔄 切换模式")],
-                [KeyboardButton("/start")]
-            ],
-            resize_keyboard=True
-        )
+    # 基础按钮，所有用户都能看到
+    keyboard = [
+        [KeyboardButton("🆘 联系客服"), KeyboardButton("📊 实时账单")],
+        [KeyboardButton("📥 下载账单"), KeyboardButton("⚠️ 删除账单")]
+    ]
+    
+    # 在群聊中显示"👤 操作人"按钮，在私聊中不显示
+    if chat_id and chat_id < 0:  # 群聊的chat_id为负数
+        keyboard.append([KeyboardButton("👤 操作人"), KeyboardButton("🔄 切换模式")])
+    else:  # 私聊
+        keyboard.append([KeyboardButton("🔄 切换模式")])
+    
+    keyboard.append([KeyboardButton("/start")])
+    
+    return ReplyKeyboardMarkup(
+        keyboard=keyboard,
+        resize_keyboard=True
+    )
 
 # ================
 
@@ -253,6 +251,109 @@ def check_permission(chat_id, user_id):
             pass
 
     return False
+
+
+def check_authorized_user_permission(chat_id, user_id):
+    """
+    检查授权用户权限 - 专门为授权用户设计的权限检查函数
+    授权用户只能访问自己被授权的群组和功能
+    
+    Args:
+        chat_id: 群组ID
+        user_id: 用户ID
+        
+    Returns:
+        bool: 是否有权限访问该群组
+    """
+    user_id_str = str(user_id)
+    group = get_group_data(chat_id)
+    
+    # 检查是否是所有者 - 所有者拥有所有权限
+    if user_id == AUTHOR_ID:
+        return True
+    
+    # 检查是否是永久操作员 - 永久操作员拥有所有权限
+    if user_id_str in group["operators"]:
+        return True
+    
+    # 检查是否是该群组的授权用户
+    authorized_users = group.get("authorized_users", [])
+    if user_id_str in authorized_users:
+        return True
+    
+    # 检查是否有有效的临时授权
+    grants = group.get("temporary_grants", {})
+    user_grant = grants.get(user_id_str)
+    if user_grant:
+        try:
+            expires_at = datetime.fromisoformat(user_grant["expires_at"].replace('Z', '+00:00'))
+            return datetime.now(tz) < expires_at
+        except:
+            return False
+    
+    # 检查是否是来自所有者的临时授权
+    owner_grants = group_data.get(str(AUTHOR_ID), {}).get("temporary_grants", {})
+    owner_grant = owner_grants.get(user_id_str)
+    if owner_grant:
+        try:
+            expires_at = datetime.fromisoformat(owner_grant["expires_at"].replace('Z', '+00:00'))
+            if datetime.now(tz) < expires_at:
+                # 自动继承所有者的临时授权
+                group["temporary_grants"][user_id_str] = owner_grant
+                save_data(group_data)
+                return True
+        except:
+            pass
+    
+    return False
+
+
+def get_authorized_groups_for_user(user_id):
+    """
+    获取用户有权限访问的所有群组列表
+    
+    Args:
+        user_id: 用户ID
+        
+    Returns:
+        list: 用户有权限访问的群组ID列表
+    """
+    user_id_str = str(user_id)
+    authorized_groups = []
+    
+    # 如果是所有者，返回所有群组
+    if user_id == AUTHOR_ID:
+        return list(group_data.keys())
+    
+    # 遍历所有群组，检查用户权限
+    for chat_id, group in group_data.items():
+        # 跳过非群组数据
+        if not isinstance(group, dict) or "operators" not in group:
+            continue
+            
+        # 检查是否是永久操作员
+        if user_id_str in group.get("operators", []):
+            authorized_groups.append(chat_id)
+            continue
+            
+        # 检查是否是授权用户
+        if user_id_str in group.get("authorized_users", []):
+            authorized_groups.append(chat_id)
+            continue
+            
+        # 检查是否有有效的临时授权
+        grants = group.get("temporary_grants", {})
+        user_grant = grants.get(user_id_str)
+        if user_grant:
+            try:
+                expires_at = datetime.fromisoformat(user_grant["expires_at"].replace('Z', '+00:00'))
+                if datetime.now(tz) < expires_at:
+                    authorized_groups.append(chat_id)
+                    continue
+            except:
+                pass
+    
+    return authorized_groups
 
 
 # ==== 模式数据辅助函数 ====
@@ -655,9 +756,15 @@ async def list_grants(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ==== 命令处理 ====
 async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    chat_id = update.effective_chat.id
+    user = update.effective_user  # 获取发送消息的用户信息
+    chat_id = update.effective_chat.id  # 获取聊天ID
+    user_id = update.effective_user.id  # 获取用户ID
 
+    # 检查用户是否有权限，如果没有权限则不返回任何响应
+    if not check_permission(chat_id, user_id):
+        return  # 直接返回，不发送任何消息
+
+    # 根据聊天类型（私聊或群聊）生成不同的欢迎消息
     if update.effective_chat.type == "private":
         welcome_msg = (
             f"👋 欢迎使用财务管理系统，{user.first_name}！\n\n"
@@ -709,6 +816,7 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"【客服支持】{YOUR_CONTACT}"
         )
 
+    # 发送欢迎消息和键盘给有权限的用户
     await update.message.reply_text(welcome_msg, reply_markup=get_keyboard(chat_id))
 
 
@@ -815,7 +923,7 @@ async def remove_operator(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat_id = update.effective_chat.id
         user_id = update.effective_user.id
 
-        if not check_permission(chat_id, user_id):
+        if not check_authorized_user_permission(chat_id, user_id):  # 修改：使用支持授权用户的权限检查函数
             await update.message.reply_text("❌ 您没有权限执行此操作", reply_markup=get_keyboard(chat_id))
             return
 
@@ -1015,7 +1123,7 @@ async def handle_chinese_remove_operator(update: Update, context: ContextTypes.D
         chat_id = update.effective_chat.id
         user_id = update.effective_user.id
         
-        if not check_permission(chat_id, user_id):
+        if not check_authorized_user_permission(chat_id, user_id):  # 修改：使用支持授权用户的权限检查函数
             await update.message.reply_text("❌ 您没有权限执行此操作", reply_markup=get_keyboard(chat_id))
             return
         
@@ -1507,7 +1615,7 @@ async def delete_all(update: Update, context: ContextTypes.DEFAULT_TYPE, target_
                 group["rate_data"]["daily_initial"] = "0.00"
             mode_name = "当前模式"
         
-        # 保存数据
+        # 保存数据到全局数据文件
         save_data(group_data)
 
         await update.message.reply_text(
@@ -1539,9 +1647,14 @@ async def handle_show_bill(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_show_operators(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
+        # 私聊中忽略"👤 操作人"指令，不做任何响应
+        if update.effective_chat.type == 'private':
+            return
+            
         chat_id = update.effective_chat.id
         user_id = update.effective_user.id
 
+        # 使用标准权限检查函数
         if not check_permission(chat_id, user_id):
             await update.message.reply_text("❌ 您没有权限执行此操作", reply_markup=get_keyboard(chat_id))
             return
@@ -1560,7 +1673,7 @@ async def handle_show_operators(update: Update, context: ContextTypes.DEFAULT_TY
         for uid_str, grant in grants.items():
             try:
                 user = await context.bot.get_chat(int(uid_str))
-                expires_at = datetime.fromisoformat(grant["expires_at"].replace('Z', '+00:00'))
+                expires_at = datetime.fromisoformat(grant["expires_at"])
                 remaining = expires_at - datetime.now(tz)
                 hours = max(0, round(remaining.total_seconds() / 3600, 1))
                 operators.append(
@@ -1575,6 +1688,7 @@ async def handle_show_operators(update: Update, context: ContextTypes.DEFAULT_TY
             parse_mode='HTML'
         )
     except Exception as e:
+        logger.error(f"获取操作员信息失败: {str(e)}")
         await update.message.reply_text("❌ 获取信息失败", reply_markup=get_keyboard(chat_id))
 
 
