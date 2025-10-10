@@ -1498,7 +1498,7 @@ async def handle_cleanup_group(update: Update, context: ContextTypes.DEFAULT_TYP
                 
                 if os.path.isfile(item_path):
                     # 收集图片文件
-                    if item.endswith(('.jpg', '.jpeg', '.png', '.gif')):
+                    if item.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp','.mp4','.svg')):
                         files_to_delete.append(item_path)
                 elif os.path.isdir(item_path):
                     # 收集批次目录及其内部文件
@@ -1531,14 +1531,18 @@ async def handle_cleanup_group(update: Update, context: ContextTypes.DEFAULT_TYP
                     logger.error(f"删除目录失败 {dir_path}: {e}")
                     raise e  # 如果删除失败，抛出异常进行回滚
             
-            # 重置群组JSON数据为初始状态
+            # 重置群组JSON数据为初始状态，但保留激活状态和授权信息
             initial_data = {
                 "group_id": group_id,
                 "group_name": group_name,
+                "is_active": group_data.get('is_active', False),  # 保留激活状态
                 "batches": {},
                 "total_images": 0,
-                "created_at": group_data.get('created_at', datetime.now().isoformat()),
-                "last_updated": datetime.now().isoformat()
+                "authorized_users": group_data.get('authorized_users', []),  # 保留授权用户列表
+                "created_time": group_data.get('created_time', datetime.now().isoformat()),  # 保留创建时间
+                "last_updated": datetime.now().isoformat(),
+                "activated_by": group_data.get('activated_by'),  # 保留激活者信息
+                "activation_time": group_data.get('activation_time')  # 保留激活时间
             }
             save_group_data(group_id, initial_data)
             
@@ -1713,15 +1717,19 @@ async def handle_cleanup_all_groups(update: Update, context: ContextTypes.DEFAUL
                         logger.error(f"删除目录失败 {dir_path}: {e}")
                         raise e
                 
-                # 重置群组JSON数据为初始状态
+                # 重置群组JSON数据为初始状态，但保留激活状态和授权信息
                 group_data = load_group_data(group_id)
                 initial_data = {
                     "group_id": group_id,
                     "group_name": group_name,
+                    "is_active": group_data.get('is_active', False),  # 保留激活状态
                     "batches": {},
                     "total_images": 0,
-                    "created_at": group_data.get('created_at', datetime.now().isoformat()),
-                    "last_updated": datetime.now().isoformat()
+                    "authorized_users": group_data.get('authorized_users', []),  # 保留授权用户列表
+                    "created_time": group_data.get('created_time', datetime.now().isoformat()),  # 保留创建时间
+                    "last_updated": datetime.now().isoformat(),
+                    "activated_by": group_data.get('activated_by'),  # 保留激活者信息
+                    "activation_time": group_data.get('activation_time')  # 保留激活时间
                 }
                 save_group_data(group_id, initial_data)
                 
