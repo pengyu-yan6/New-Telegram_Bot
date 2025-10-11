@@ -20,6 +20,7 @@ load_dotenv()
 
 # ==== 配置区 ====
 ADMIN_IDS = [int(os.getenv("authapp_idcqcny", "6925229367"))]  # 管理员用户ID列表
+AUTHOR_ID = ADMIN_IDS[0] if ADMIN_IDS else 0  # 主管理员ID，用于身份检查
 BASE_DIR = "payimgs"  # 图片存储根目录
 GROUP_DATA_FILE = "{group_id}_imgs_data.json"  # 群组数据文件模板
 
@@ -654,6 +655,7 @@ async def handle_upload_images(update: Update, context: ContextTypes.DEFAULT_TYP
 async def handle_upload_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
     """处理上传图片到指定群组"""
     user_id = update.effective_user.id
+    logger.info(f"🎯 用户 {user_id} 选择上传到群组 {group_id}")
     
     # 设置用户状态为上传模式
     user_states[user_id] = {
@@ -662,6 +664,7 @@ async def handle_upload_to_group(update: Update, context: ContextTypes.DEFAULT_T
         'uploaded_files': [],
         'timestamp': datetime.now().isoformat()
     }
+    logger.info(f"✅ 已设置用户 {user_id} 为上传模式，目标群组: {group_id}")
     
     await update.callback_query.edit_message_text(
         f"📤 上传图片到群组 {group_id}\n\n"
@@ -674,10 +677,36 @@ async def handle_upload_to_group(update: Update, context: ContextTypes.DEFAULT_T
 async def handle_photo_upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """处理用户上传的图片"""
     user_id = update.effective_user.id
+    logger.info(f"📸 收到用户 {user_id} 的图片上传请求")
     
-    # 检查用户是否在上传模式
+    # 检查是否是授权用户的上传（避免与ADTZ_user_image.py冲突）
     user_state = user_states.get(user_id, {})
-    if user_state.get('mode') != 'uploading':
+    logger.info(f"🔍 用户状态: {user_state}")
+    
+    if user_state.get('action') == 'user_uploading':
+        # 这是授权用户的上传，由ADTZ_user_image.py处理
+        logger.info(f"👤 用户 {user_id} 的上传由ADTZ_user_image.py处理")
+        return
+    
+    # 检查用户权限：管理员或在上传模式的用户
+    is_admin = user_id == AUTHOR_ID
+    is_uploading = user_state.get('mode') == 'uploading'
+    logger.info(f"🔐 权限检查 - 用户ID: {user_id}, AUTHOR_ID: {AUTHOR_ID}, 是管理员: {is_admin}, 上传模式: {is_uploading}")
+    
+    # 如果不是管理员且不在上传模式，则忽略
+    if not is_admin and not is_uploading:
+        logger.info(f"❌ 用户 {user_id} 无权限上传图片（非管理员且未在上传模式）")
+        return
+    
+    # 如果是管理员但没有设置上传状态，提示选择群组
+    if is_admin and not is_uploading:
+        await update.message.reply_text(
+            "📤 管理员上传图片\n\n"
+            "请先使用 /ikun 命令选择要上传的群组",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("🎯 进入管理界面", callback_data="admin_main")
+            ]])
+        )
         return
     
     group_id = user_state.get('group_id')
@@ -1884,11 +1913,17 @@ async def show_main_navigation_menu(update: Update, context: ContextTypes.DEFAUL
         [InlineKeyboardButton("🔙 返回", callback_data=f"view_group_detail_{group_id}")]
     ]
     
-    # 获取图片统计信息
+    # 获取图片统计信息 - 使用文件系统扫描确保准确性
     group_data = load_group_data(group_id)
-    total_images = group_data.get("total_images", 0)
-    total_batches = len(group_data.get("batches", {}))
+    total_images = get_total_images(group_id)  # 直接扫描文件系统
+    total_batches = get_total_batches(group_id)  # 直接扫描文件系统
     group_name = group_data.get("group_name", f"群组 {group_id}")
+    
+    # 同步更新group_data中的统计信息
+    if group_data.get("total_images", 0) != total_images:
+        group_data["total_images"] = total_images
+        save_group_data(group_id, group_data)
+        logger.info(f"群组 {group_id} 图片统计已同步: {total_images} 张图片")
     
     text = (f"📊 {group_name} 图片库统计\n"
            f"总图片数: {total_images}\n"
@@ -2575,16 +2610,14 @@ def register_image_handlers(application):
         application.add_handler(CommandHandler("ikun", handle_ikun_command))
         logger.info("注册 /ikun 命令处理器（管理界面入口）")
         
-        # 注册回调查询处理器
-        application.add_handler(CallbackQueryHandler(handle_callback_query))
-        logger.info("注册回调查询处理器")
+        # 注册智能回调路由器（替代原有的分散式回调处理器）
+        from callback_router import register_smart_router
+        register_smart_router(application)
+        logger.info("注册智能回调路由器（统一处理所有回调）")
         
-        # 注册图片处理器（用于上传功能）
-        application.add_handler(MessageHandler(
-            filters.ChatType.PRIVATE & filters.PHOTO, 
-            handle_photo_upload
-        ))
-        logger.info("注册私聊图片处理器")
+        # 图片处理器已移至智能路由器统一管理
+        # handle_photo_upload 函数保留供路由器调用
+        logger.info("图片处理器已移至智能路由器统一管理")
         
         # 移除原有的私聊消息自动响应处理器
         # 现在只有 /ikun 命令可以进入管理界面

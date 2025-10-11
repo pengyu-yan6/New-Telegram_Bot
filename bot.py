@@ -21,6 +21,10 @@ import pytz
 from bill_download import handle_bill_download
 # 导入图片发送模块
 from image_sender import register_image_handlers
+# 导入授权用户专用模块
+from ADTZ_user_image import register_user_handlers
+# 导入智能回调路由器
+from callback_router import register_smart_router
 from dotenv import load_dotenv
 load_dotenv()
 # ==== 配置区 ====
@@ -2158,8 +2162,18 @@ if __name__ == "__main__":
     for handler in handlers:
         application.add_handler(handler)
 
-    # 注册图片发送模块处理器
+    # 注册智能回调路由器（必须在其他处理器之前注册）
+    register_smart_router(application)
+    
+    # 注册智能图片路由器（统一处理所有图片消息）
+    from callback_router import register_smart_photo_router
+    register_smart_photo_router(application)
+    
+    # 注册图片发送模块处理器（管理员功能优先）
     register_image_handlers(application)
+    
+    # 注册授权用户专用模块处理器（在管理员处理器之后注册）
+    register_user_handlers(application)
 
     # 注册全局错误处理器
     application.add_error_handler(error_handler)
