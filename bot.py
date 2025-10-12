@@ -23,8 +23,8 @@ from bill_download import handle_bill_download
 from image_sender import register_image_handlers
 # 导入授权用户专用模块
 from ADTZ_user_image import register_user_handlers
-# 导入智能回调路由器
-from callback_router import register_smart_router
+# 导入增强版智能回调路由器（支持高并发）
+from callback_router_enhanced import register_smart_router
 from dotenv import load_dotenv
 load_dotenv()
 # ==== 配置区 ====
@@ -2197,8 +2197,8 @@ if __name__ == "__main__":
     # 注册智能回调路由器（必须在其他处理器之前注册）
     register_smart_router(application)
     
-    # 注册智能图片路由器（统一处理所有图片消息）
-    from callback_router import register_smart_photo_router
+    # 注册增强版智能图片路由器（统一处理所有图片消息，支持高并发）
+    from callback_router_enhanced import register_smart_photo_router
     register_smart_photo_router(application)
     
     # 注册图片发送模块处理器（管理员功能优先）
