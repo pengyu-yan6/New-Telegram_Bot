@@ -184,13 +184,9 @@ async def show_user_control_panel(update: Update, context: ContextTypes.DEFAULT_
     
     message_text = (
         "🔐 **授权用户模式** - 图片管理控制面板\n\n"
-        f"📊 **权限统计**\n"
+        f" **权限统计**\n"
         f"• 可访问群组：{total_groups} 个\n"
         f"• 总图片数量：{total_images} 张\n\n"
-        f"⚠️ **权限说明**\n"
-        f"• 只能操作已授权的群组\n"
-        f"• 无法访问系统管理功能\n"
-        f"• 所有操作都有权限验证\n\n"
         f"请选择要执行的操作："
     )
     
@@ -268,8 +264,10 @@ async def handle_user_upload_images(update: Update, context: ContextTypes.DEFAUL
 async def handle_user_upload_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE, group_id):
     """
     处理授权用户上传图片到指定群组
+    采用与image_sender.py一致的上传方式
     """
     user_id = update.effective_user.id
+    logger.info(f"🎯 授权用户 {user_id} 选择上传到群组 {group_id}")
     
     # 验证用户对该群组的权限
     if not verify_group_access(user_id, group_id):
@@ -279,34 +277,27 @@ async def handle_user_upload_to_group(update: Update, context: ContextTypes.DEFA
     # 确保群组目录存在
     ensure_group_directory(group_id)
     
-    # 初始化用户上传状态
+    # 设置用户状态为上传模式（与image_sender.py保持一致）
     user_states[user_id] = {
         'action': 'user_uploading',
+        'mode': 'uploading',  # 添加mode字段以保持兼容性
         'group_id': group_id,
-        'uploaded_files': []
+        'uploaded_files': [],
+        'timestamp': datetime.now().isoformat()
     }
-    
-    # 初始化当前批次
-    current_batch[user_id] = []
+    logger.info(f"✅ 已设置授权用户 {user_id} 为上传模式，目标群组: {group_id}")
     
     group_data = load_group_data(group_id)
     group_name = group_data.get('group_name', f'群组 {group_id}')
-    
-    keyboard = [
-        [InlineKeyboardButton("✅ 完成上传", callback_data="user_upload_done")],
-        [InlineKeyboardButton("❌ 取消上传", callback_data="user_upload_cancel")],
-        [InlineKeyboardButton("🔙 返回群组选择", callback_data="user_upload_images")]
-    ]
     
     await update.callback_query.edit_message_text(
         f"📤 **授权用户上传模式**\n\n"
         f"📁 目标群组：{group_name}\n"
         f"📊 当前图片数：{get_total_images(group_id)} 张\n\n"
-        f"请发送要上传的图片：\n"
-        f"• 支持批量上传（每批最多5张）\n"
-        f"• 发送完毕后点击'完成上传'\n"
-        f"• 图片将自动按批次整理",
-        reply_markup=InlineKeyboardMarkup(keyboard),
+        f"请发送图片文件（支持批量上传）\n"
+        f"发送完成后，请发送 /done 完成上传\n"
+        f"或发送 /cancel 取消上传",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 返回群组选择", callback_data="user_upload_images")]]),
         parse_mode='Markdown'
     )
 
@@ -395,9 +386,6 @@ async def handle_user_cleanup_group_confirm(update: Update, context: ContextType
         f"📊 将清理：{total_images} 张图片，{total_batches} 个批次\n\n"
         f"🔄 **清理内容：**\n"
         f"• 删除所有图片文件\n"
-        f"• 删除所有批次目录\n"
-        f"• 清空JSON数据记录\n"
-        f"• 保留群组空目录\n\n"
         f"✅ **保持状态：**\n"
         f"• 群组保持激活状态\n"
         f"• 无需重新激活\n"
@@ -523,14 +511,23 @@ async def handle_user_cleanup_execute(update: Update, context: ContextTypes.DEFA
 async def handle_user_photo_upload(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     处理授权用户的图片上传
+    采用与image_sender.py一致的处理方式
     """
     user_id = update.effective_user.id
+    logger.info(f"📸 收到授权用户 {user_id} 的图片上传请求")
     
-    # 检查用户状态
-    if user_id not in user_states or user_states[user_id].get('action') != 'user_uploading':
+    # 检查用户状态（与image_sender.py保持一致的检查逻辑）
+    user_state = user_states.get(user_id, {})
+    logger.info(f"🔍 用户状态: {user_state}")
+    
+    # 检查是否是授权用户的上传模式
+    if user_state.get('action') != 'user_uploading' or user_state.get('mode') != 'uploading':
+        logger.info(f"❌ 用户 {user_id} 不在授权用户上传模式")
         return
     
-    group_id = user_states[user_id]['group_id']
+    group_id = user_state.get('group_id')
+    if not group_id:
+        return
     
     # 验证用户对该群组的权限
     if not verify_group_access(user_id, group_id):
@@ -538,129 +535,151 @@ async def handle_user_photo_upload(update: Update, context: ContextTypes.DEFAULT
         return
     
     try:
-        # 获取现有群组数据以计算正确的批次号
+        # 确保群组目录存在
+        group_dir = ensure_group_directory(group_id)
+        
+        # 记录上传的文件（先记录，再计算批次）
+        if 'uploaded_files' not in user_state:
+            user_state['uploaded_files'] = []
+        
+        # 获取现有群组数据中的最大批次编号
         group_data = load_group_data(group_id)
-        existing_batches = group_data.get("batches", {})
-        
-        # 计算最大批次号（与主程序保持一致的格式）
+        batches = group_data.get("batches", {})
         max_batch_num = 0
-        if existing_batches:
-            # 解析批次键，提取数字部分（如 "batch_001" -> 1）
-            for batch_key in existing_batches.keys():
-                if batch_key.startswith("batch_"):
-                    try:
-                        batch_num = int(batch_key.split("_")[1])
-                        max_batch_num = max(max_batch_num, batch_num)
-                    except (IndexError, ValueError):
-                        continue
+        for batch_key in batches.keys():
+            if batch_key.startswith("batch_"):
+                try:
+                    batch_num = int(batch_key.split("_")[1])
+                    max_batch_num = max(max_batch_num, batch_num)
+                except (IndexError, ValueError):
+                    continue
         
-        # 计算当前批次号
-        uploaded_files = user_states[user_id]['uploaded_files']
-        current_batch_num = max_batch_num + (len(uploaded_files) // 5) + 1
+        # 计算当前图片应该放在哪个批次（基于现有最大批次编号）
+        uploaded_count = len(user_state['uploaded_files'])
+        current_batch_offset = uploaded_count // 5  # 当前上传会话中的批次偏移量
+        current_batch_num = max_batch_num + current_batch_offset + 1  # 基于现有最大批次编号递增
+        batch_key = f"batch_{current_batch_num:03d}"
         
-        # 创建批次目录（使用与主程序一致的格式）
-        batch_dir = os.path.join(BASE_DIR, f"group_{group_id}", f"batch_{current_batch_num:03d}")
+        # 创建批次目录（如果不存在）
+        batch_dir = os.path.join(group_dir, batch_key)
         os.makedirs(batch_dir, exist_ok=True)
         
-        # 下载图片
-        photo = update.message.photo[-1]
+        # 获取图片文件
+        photo = update.message.photo[-1]  # 获取最高质量的图片
         file = await context.bot.get_file(photo.file_id)
         
-        # 计算图片在当前批次中的编号
-        image_num_in_batch = (len(uploaded_files) % 5) + 1
-        filename = f"{current_batch_num}_{image_num_in_batch}.jpg"
+        # 计算当前批次中的图片编号（1-5）
+        image_num = (uploaded_count % 5) + 1
+        filename = f"image_{image_num:03d}.jpg"
         file_path = os.path.join(batch_dir, filename)
         
+        # 下载图片
         await file.download_to_drive(file_path)
         
-        # 更新用户状态
-        user_states[user_id]['uploaded_files'].append({
-            'batch_num': current_batch_num,
-            'image_num': image_num_in_batch,
-            'file_path': file_path,
-            'filename': filename
-        })
-        
-        # 添加到当前批次
-        if user_id not in current_batch:
-            current_batch[user_id] = []
-        current_batch[user_id].append(file_path)
-        
-        uploaded_count = len(user_states[user_id]['uploaded_files'])
+        # 记录上传的文件
+        user_state['uploaded_files'].append(file_path)
+        user_states[user_id] = user_state
         
         await update.message.reply_text(
             f"✅ 图片上传成功！\n"
-            f"📊 已上传：{uploaded_count} 张\n"
-            f"📦 当前批次：{current_batch_num}\n"
-            f"🔢 批次内编号：{image_num_in_batch}/5"
+            f"已上传 {len(user_state['uploaded_files'])} 张图片\n"
+            f"当前批次：{batch_key} (第{image_num}张)\n"
+            f"继续发送图片或发送 /done 完成上传"
+            f"/cancel 取消上传"
         )
         
-        logger.info(f"授权用户 {user_id} 上传图片到群组 {group_id}，批次 {current_batch_num}，编号 {image_num_in_batch}")
+        logger.info(f"授权用户 {user_id} 上传图片到群组 {group_id}，批次 {batch_key}，编号 {image_num}")
         
     except Exception as e:
         logger.error(f"授权用户 {user_id} 图片上传失败: {str(e)}", exc_info=True)
-        await update.message.reply_text(f"❌ 图片上传失败：{str(e)}")
+        await update.message.reply_text("❌ 图片上传失败，请重试。")
 
 async def handle_user_upload_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     处理授权用户完成上传
+    采用与image_sender.py一致的处理方式
     """
     user_id = update.effective_user.id
+    logger.info(f"✅ 授权用户 {user_id} 请求完成上传")
     
     # 检查用户状态
-    if user_id not in user_states or user_states[user_id].get('action') != 'user_uploading':
-        await update.callback_query.answer("❌ 没有进行中的上传任务", show_alert=True)
+    user_state = user_states.get(user_id, {})
+    if user_state.get('action') != 'user_uploading' or user_state.get('mode') != 'uploading':
+        if update.callback_query:
+            await update.callback_query.answer("❌ 没有进行中的上传任务", show_alert=True)
+        else:
+            await update.message.reply_text("❌ 您当前没有进行图片上传")
         return
     
-    group_id = user_states[user_id]['group_id']
-    uploaded_files = user_states[user_id]['uploaded_files']
+    group_id = user_state.get('group_id')
+    uploaded_files = user_state.get('uploaded_files', [])
     
     # 验证用户对该群组的权限
     if not verify_group_access(user_id, group_id):
-        await update.callback_query.answer("❌ 您没有访问该群组的权限", show_alert=True)
+        if update.callback_query:
+            await update.callback_query.answer("❌ 您没有访问该群组的权限", show_alert=True)
+        else:
+            await update.message.reply_text("❌ 您没有访问该群组的权限")
         return
     
     if not uploaded_files:
-        await update.callback_query.answer("❌ 没有上传任何图片", show_alert=True)
+        if update.callback_query:
+            await update.callback_query.answer("❌ 没有上传任何图片", show_alert=True)
+        else:
+            await update.message.reply_text("❌ 您还没有上传任何图片")
         return
     
     try:
-        # 更新群组数据
+        # 加载群组数据
         group_data = load_group_data(group_id)
-        existing_batches = group_data.get("batches", {})
         
-        # 计算最大批次号（与主程序保持一致的格式）
-        max_batch_num = 0
-        if existing_batches:
-            # 解析批次键，提取数字部分（如 "batch_001" -> 1）
-            for batch_key in existing_batches.keys():
-                if batch_key.startswith("batch_"):
-                    try:
-                        batch_num = int(batch_key.split("_")[1])
-                        max_batch_num = max(max_batch_num, batch_num)
-                    except (IndexError, ValueError):
-                        continue
-        
-        # 按批次整理上传的文件
+        # 按批次组织文件（与image_sender.py保持一致的逻辑）
         batches_to_add = {}
-        for file_info in uploaded_files:
-            batch_num = file_info['batch_num']
-            if batch_num not in batches_to_add:
-                batches_to_add[batch_num] = []
-            batches_to_add[batch_num].append(file_info['filename'])
         
-        # 更新群组数据中的批次信息（使用与主程序一致的格式）
-        for batch_num, files in batches_to_add.items():
-            batch_key = f"batch_{batch_num:03d}"  # 使用与主程序一致的格式
+        # 获取现有最大批次编号
+        existing_batches = group_data.get("batches", {})
+        max_batch_num = 0
+        for batch_key in existing_batches.keys():
+            if batch_key.startswith("batch_"):
+                try:
+                    batch_num = int(batch_key.split("_")[1])
+                    max_batch_num = max(max_batch_num, batch_num)
+                except (IndexError, ValueError):
+                    continue
+        
+        # 处理上传的文件，按批次分组（每批次5张）
+        for i, file_path in enumerate(uploaded_files):
+            batch_offset = i // 5
+            current_batch_num = max_batch_num + batch_offset + 1
+            batch_key = f"batch_{current_batch_num:03d}"
+            
+            if batch_key not in batches_to_add:
+                batches_to_add[batch_key] = []
+            
+            # 获取文件名（从路径中提取）
+            filename = os.path.basename(file_path)
+            
+            batches_to_add[batch_key].append({
+                'filename': filename,
+                'path': file_path
+            })
+        
+        # 更新群组数据
+        if "batches" not in group_data:
+            group_data["batches"] = {}
+        
+        # 添加新批次到群组数据（与image_sender.py保持一致的数据结构）
+        for batch_key, files in batches_to_add.items():
             group_data["batches"][batch_key] = {
-                "images": files,
-                "created_at": datetime.now().isoformat(),
-                "total": len(files)
+                'files': files,
+                'count': len(files),
+                'total': len(files),  # 添加total字段以保持兼容性
+                'created_at': datetime.now().isoformat()
             }
         
-        # 更新总图片数量
-        total_images = sum(len(batch["images"]) for batch in group_data["batches"].values())
-        group_data["total_images"] = total_images
+        # 重新计算总图片数量（与image_sender.py保持一致）
+        total_images = sum(batch.get('total', batch.get('count', 0)) for batch in group_data["batches"].values())
+        group_data["total"] = total_images  # 使用total字段与image_sender.py保持一致
         group_data["last_updated"] = datetime.now().isoformat()
         
         # 保存群组数据
@@ -680,6 +699,13 @@ async def handle_user_upload_done(update: Update, context: ContextTypes.DEFAULT_
         uploaded_count = len(uploaded_files)
         batch_count = len(batches_to_add)
         
+        # 生成批次范围信息
+        batch_numbers = sorted([int(k.split('_')[1]) for k in batches_to_add.keys()])
+        if len(batch_numbers) == 1:
+            batch_range = f"批次 {batch_numbers[0]:03d}"
+        else:
+            batch_range = f"批次 {batch_numbers[0]:03d}-{batch_numbers[-1]:03d}"
+        
         logger.info(f"授权用户 {user_id} 完成上传到群组 {group_id}：{uploaded_count} 张图片，{batch_count} 个批次")
         
         keyboard = [
@@ -688,16 +714,27 @@ async def handle_user_upload_done(update: Update, context: ContextTypes.DEFAULT_
             [InlineKeyboardButton("🏠 返回控制面板", callback_data="user_back_to_panel")]
         ]
         
-        await update.callback_query.edit_message_text(
+        message_text = (
             f"✅ **上传完成**\n\n"
             f"📁 群组：{group_name}\n"
             f"📊 本次上传：{uploaded_count} 张图片\n"
-            f"📦 新增批次：{batch_count} 个\n"
+            f"📦 {batch_range}\n"
             f"📈 群组总计：{total_images} 张图片\n\n"
-            f"🎉 所有图片已成功保存并整理！",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-            parse_mode='Markdown'
+            f"🎉 所有图片已成功保存并整理！"
         )
+        
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        else:
+            await update.message.reply_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
         
     except Exception as e:
         logger.error(f"授权用户 {user_id} 完成上传失败: {str(e)}", exc_info=True)
@@ -707,37 +744,128 @@ async def handle_user_upload_done(update: Update, context: ContextTypes.DEFAULT_
             [InlineKeyboardButton("❌ 取消", callback_data="user_upload_cancel")]
         ]
         
-        await update.callback_query.edit_message_text(
+        error_text = (
             f"❌ **上传处理失败**\n\n"
             f"错误信息：{str(e)}\n\n"
-            f"请重试或联系管理员处理",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-            parse_mode='Markdown'
+            f"请重试或联系管理员处理"
         )
+        
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                error_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        else:
+            await update.message.reply_text(
+                error_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
 
 async def handle_user_upload_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     处理授权用户取消上传
+    采用与image_sender.py一致的处理方式
     """
     user_id = update.effective_user.id
+    logger.info(f"❌ 授权用户 {user_id} 请求取消上传")
     
-    # 清理用户状态
-    if user_id in user_states:
+    # 检查用户状态
+    user_state = user_states.get(user_id, {})
+    if user_state.get('action') != 'user_uploading' or user_state.get('mode') != 'uploading':
+        if update.callback_query:
+            await update.callback_query.answer("❌ 没有进行中的上传任务", show_alert=True)
+        else:
+            await update.message.reply_text("❌ 您当前没有进行图片上传")
+        return
+    
+    group_id = user_state.get('group_id')
+    uploaded_files = user_state.get('uploaded_files', [])
+    
+    try:
+        # 删除已上传的文件（与image_sender.py保持一致的清理逻辑）
+        deleted_count = 0
+        deleted_batches = set()
+        
+        for file_path in uploaded_files:
+            if os.path.exists(file_path):
+                try:
+                    os.remove(file_path)
+                    deleted_count += 1
+                    
+                    # 记录批次目录以便后续清理
+                    batch_dir = os.path.dirname(file_path)
+                    deleted_batches.add(batch_dir)
+                    
+                except Exception as e:
+                    logger.warning(f"删除文件失败 {file_path}: {e}")
+        
+        # 清理空的批次目录
+        for batch_dir in deleted_batches:
+            try:
+                if os.path.exists(batch_dir) and not os.listdir(batch_dir):
+                    os.rmdir(batch_dir)
+                    logger.info(f"清理空批次目录: {batch_dir}")
+            except Exception as e:
+                logger.warning(f"清理批次目录失败 {batch_dir}: {e}")
+        
+        # 清除用户状态
         del user_states[user_id]
-    if user_id in current_batch:
-        del current_batch[user_id]
-    if user_id in batch_timers:
-        batch_timers[user_id].cancel()
-        del batch_timers[user_id]
-    
-    await update.callback_query.edit_message_text(
-        "❌ **上传已取消**\n\n"
-        "所有临时数据已清理",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔙 返回控制面板", callback_data="user_back_to_panel")
-        ]]),
-        parse_mode='Markdown'
-    )
+        
+        logger.info(f"授权用户 {user_id} 取消上传，删除了 {deleted_count} 个文件")
+        
+        keyboard = [
+            [InlineKeyboardButton("📤 重新上传", callback_data=f"user_upload_to_{group_id}")],
+            [InlineKeyboardButton("🔙 返回群组选择", callback_data="user_upload_images")],
+            [InlineKeyboardButton("🏠 返回控制面板", callback_data="user_back_to_panel")]
+        ]
+        
+        message_text = (
+            f"❌ **上传已取消**\n\n"
+            f"🗑️ 已删除：{deleted_count} 个临时文件\n\n"
+            f"💡 您可以重新开始上传或返回选择其他群组"
+        )
+        
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        else:
+            await update.message.reply_text(
+                message_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        
+    except Exception as e:
+        logger.error(f"授权用户 {user_id} 取消上传失败: {str(e)}", exc_info=True)
+        
+        keyboard = [
+            [InlineKeyboardButton("🔙 返回群组选择", callback_data="user_upload_images")],
+            [InlineKeyboardButton("🏠 返回控制面板", callback_data="user_back_to_panel")]
+        ]
+        
+        error_text = (
+            f"❌ **取消上传失败**\n\n"
+            f"错误信息：{str(e)}\n\n"
+            f"请手动清理或联系管理员处理"
+        )
+        
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                error_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
+        else:
+            await update.message.reply_text(
+                error_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode='Markdown'
+            )
 
 # ================== 授权用户专用回调处理器 ==================
 
@@ -803,11 +931,14 @@ def register_user_handlers(application):
     # 注册命令处理器
     application.add_handler(CommandHandler("ikun_user", handle_ikun_user_command))
     
+    # /done 和 /cancel 命令已由智能路由器统一管理，无需重复注册
+    logger.info("/done 和 /cancel 命令已由智能路由器统一管理")
+    
     # 图片处理器已移至智能路由器统一管理
     # handle_user_photo_upload 函数保留供路由器调用
     
     # 回调处理器已由智能路由器统一管理，无需单独注册
-    logger.info("授权用户专用处理器注册完成（由智能路由器管理）")
+    logger.info("授权用户专用处理器注册完成（包含/done和/cancel命令，由智能路由器管理）")
 
 # ================== 模块导出 ==================
 

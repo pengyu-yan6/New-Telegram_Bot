@@ -46,6 +46,8 @@ class EnhancedCallbackRouter:
         self._user_handler = None   # 授权用户回调处理器
         self._admin_photo_handler = None  # 管理员图片处理器
         self._user_photo_handler = None   # 授权用户图片处理器
+        self._admin_command_handlers = {}  # 管理员命令处理器字典
+        self._user_command_handlers = {}   # 授权用户命令处理器字典
         self._handlers_loaded = False  # 处理器加载状态
         self._user_states = None  # 用户状态管理
         
@@ -72,17 +74,29 @@ class EnhancedCallbackRouter:
             # 动态导入管理员处理器（主程序）
             from image_sender import handle_callback_query as admin_callback_handler
             from image_sender import handle_photo_upload as admin_photo_handler
+            from image_sender import handle_upload_done as admin_upload_done
+            from image_sender import handle_upload_cancel as admin_upload_cancel
             from image_sender import user_states
             self._admin_handler = admin_callback_handler
             self._admin_photo_handler = admin_photo_handler
+            self._admin_command_handlers = {
+                'done': admin_upload_done,
+                'cancel': admin_upload_cancel
+            }
             self._user_states = user_states
             logger.info("✅ 管理员处理器加载成功")
             
             # 动态导入授权用户处理器
             from ADTZ_user_image import handle_user_callback_query as user_callback_handler
             from ADTZ_user_image import handle_user_photo_upload as user_photo_handler
+            from ADTZ_user_image import handle_user_upload_done as user_upload_done
+            from ADTZ_user_image import handle_user_upload_cancel as user_upload_cancel
             self._user_handler = user_callback_handler
             self._user_photo_handler = user_photo_handler
+            self._user_command_handlers = {
+                'done': user_upload_done,
+                'cancel': user_upload_cancel
+            }
             logger.info("✅ 授权用户处理器加载成功")
             
             self._handlers_loaded = True
@@ -336,6 +350,106 @@ class EnhancedCallbackRouter:
         # 调用异步版本
         await self.route_photo_async(update, context)
     
+    async def route_command_async(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """
+        异步命令路由处理（增强版）
+        集成高并发中转模块，支持高性能权限验证
+        专门处理/done和/cancel等命令的智能路由
+        
+        Args:
+            update: Telegram更新对象
+            context: 上下文对象
+        """
+        # 更新统计信息
+        self._route_stats['total_requests'] += 1
+        
+        # 确保处理器已加载
+        self._load_handlers()
+        
+        # 获取消息和用户信息
+        message = update.message
+        if not message or not message.from_user:
+            logger.warning("无法获取消息或用户信息")
+            return
+        
+        user_id = message.from_user.id
+        command_text = message.text or ""
+        
+        # 提取命令名称（去掉/前缀）
+        command = command_text.lstrip('/').split()[0] if command_text.startswith('/') else ""
+        
+        logger.info(f"🎯 收到命令消息 - 用户: {user_id}, 命令: /{command}")
+        
+        try:
+            # 检查是否为支持的命令
+            if command not in ['done', 'cancel']:
+                logger.debug(f"不支持的命令: /{command}")
+                return
+            
+            # 检查用户状态以确定路由
+            user_state = {}
+            if self._user_states:
+                user_state = self._user_states.get(user_id, {})
+            
+            # 根据用户状态和身份进行路由决策
+            if self._is_admin_user(user_id):
+                # 管理员用户
+                if command in self._admin_command_handlers:
+                    handler = self._admin_command_handlers[command]
+                    logger.debug(f"🔀 命令路由到管理员处理器: 用户 {user_id}, 命令 /{command}")
+                    await handler(update, context)
+                    self._route_stats['admin_routes'] += 1
+                else:
+                    logger.error(f"❌ 管理员命令处理器未找到: /{command}")
+            
+            elif user_state.get('action') == 'user_uploading':
+                # 授权用户上传状态
+                if command in self._user_command_handlers:
+                    handler = self._user_command_handlers[command]
+                    logger.debug(f"🔀 命令路由到用户处理器: 用户 {user_id}, 命令 /{command}")
+                    await handler(update, context)
+                    self._route_stats['user_routes'] += 1
+                else:
+                    logger.error(f"❌ 用户命令处理器未找到: /{command}")
+            
+            else:
+                # 使用高并发中转模块检查用户权限
+                user_groups = await get_user_groups_fast(user_id)
+                if user_groups:
+                    # 有权限的用户
+                    if command in self._user_command_handlers:
+                        handler = self._user_command_handlers[command]
+                        logger.debug(f"🔀 命令路由到用户处理器（权限验证）: 用户 {user_id}, 命令 /{command}")
+                        await handler(update, context)
+                        self._route_stats['user_routes'] += 1
+                        self._route_stats['cache_hits'] += 1
+                    else:
+                        logger.error(f"❌ 用户命令处理器未找到: /{command}")
+                else:
+                    # 默认路由到管理员处理器
+                    if command in self._admin_command_handlers:
+                        handler = self._admin_command_handlers[command]
+                        logger.debug(f"🔀 命令默认路由到管理员处理器: 用户 {user_id}, 命令 /{command}")
+                        await handler(update, context)
+                        self._route_stats['admin_routes'] += 1
+                    else:
+                        logger.error(f"❌ 管理员命令处理器未找到: /{command}")
+        
+        except Exception as e:
+            logger.error(f"❌ 命令路由处理失败: {e}")
+            self._route_stats['errors'] += 1
+    
+    async def route_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """
+        命令路由处理（兼容原有接口）
+        
+        Args:
+            update: Telegram更新对象
+            context: 上下文对象
+        """
+        # 调用异步版本
+        await self.route_command_async(update, context)
+    
     def get_router_stats(self) -> Dict[str, Any]:
         """
         获取路由器统计信息
@@ -429,6 +543,19 @@ async def handle_smart_photo_upload_enhanced(update: Update, context: ContextTyp
     router = get_enhanced_router()
     await router.route_photo_async(update, context)
 
+async def handle_smart_command_enhanced(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    增强版智能命令处理入口
+    集成高并发中转模块，支持50-200人并发访问
+    专门处理/done和/cancel等命令的智能路由
+    
+    Args:
+        update: Telegram更新对象
+        context: 上下文对象
+    """
+    router = get_enhanced_router()
+    await router.route_command_async(update, context)
+
 def register_enhanced_smart_router(application) -> None:
     """
     注册增强版智能路由器到Telegram应用
@@ -436,7 +563,7 @@ def register_enhanced_smart_router(application) -> None:
     Args:
         application: Telegram应用实例
     """
-    from telegram.ext import CallbackQueryHandler, MessageHandler, filters
+    from telegram.ext import CallbackQueryHandler, MessageHandler, CommandHandler, filters
     
     # 注册回调查询处理器
     application.add_handler(CallbackQueryHandler(handle_smart_callback_query_enhanced))
@@ -445,6 +572,11 @@ def register_enhanced_smart_router(application) -> None:
     # 注册图片消息处理器
     application.add_handler(MessageHandler(filters.PHOTO, handle_smart_photo_upload_enhanced))
     logger.info("✅ 增强版智能图片路由器已注册")
+    
+    # 注册命令处理器（/done和/cancel）
+    application.add_handler(CommandHandler("done", handle_smart_command_enhanced))
+    application.add_handler(CommandHandler("cancel", handle_smart_command_enhanced))
+    logger.info("✅ 增强版智能命令路由器已注册（/done, /cancel）")
 
 def get_enhanced_router_stats() -> Dict[str, Any]:
     """
@@ -479,7 +611,7 @@ def register_smart_router(application) -> None:
     router = get_enhanced_router()
     
     # 注册回调查询处理器
-    from telegram.ext import CallbackQueryHandler
+    from telegram.ext import CallbackQueryHandler, CommandHandler
     application.add_handler(CallbackQueryHandler(router.route_callback))
     logger.info("✅ 增强版回调查询处理器已注册")
     
@@ -487,6 +619,11 @@ def register_smart_router(application) -> None:
     from telegram.ext import MessageHandler, filters
     application.add_handler(MessageHandler(filters.PHOTO, router.route_photo))
     logger.info("✅ 增强版图片消息处理器已注册")
+    
+    # 注册命令处理器（/done和/cancel）
+    application.add_handler(CommandHandler("done", router.route_command))
+    application.add_handler(CommandHandler("cancel", router.route_command))
+    logger.info("✅ 增强版命令处理器已注册（/done, /cancel）")
     
     logger.info("🚀 增强版智能路由器注册完成")
 

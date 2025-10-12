@@ -2195,11 +2195,8 @@ if __name__ == "__main__":
         application.add_handler(handler)
 
     # 注册智能回调路由器（必须在其他处理器之前注册）
+    # 包含回调查询、图片消息和命令(/done, /cancel)的智能路由
     register_smart_router(application)
-    
-    # 注册增强版智能图片路由器（统一处理所有图片消息，支持高并发）
-    from callback_router_enhanced import register_smart_photo_router
-    register_smart_photo_router(application)
     
     # 注册图片发送模块处理器（管理员功能优先）
     register_image_handlers(application)
