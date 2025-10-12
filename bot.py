@@ -28,8 +28,8 @@ from callback_router import register_smart_router
 from dotenv import load_dotenv
 load_dotenv()
 # ==== 配置区 ====
-AUTHOR_ID = int(os.getenv("authapp_idcqcny"))  # 👇替换为你的数字ID，确保转换为整数类型进行正确比较
-BOT_TOKEN = os.getenv("token_telegram_bot")  # 👇替换为机器人Token
+AUTHOR_ID = int(os.getenv("AUTHAPP_IDCQCNY"))  # 👇替换为你的数字ID，确保转换为整数类型进行正确比较
+BOT_TOKEN = os.getenv("TOKEN_Telegram_bot")  # 👇替换为机器人Token
 YOUR_CONTACT = "https://t.me/CGSSSC"  # 👇替换为你的联系方式
 # ================
 

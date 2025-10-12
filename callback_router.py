@@ -16,7 +16,7 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 # 获取管理员ID
-AUTHOR_ID = int(os.getenv('authapp_idcqcny', '0'))
+AUTHOR_ID = int(os.getenv('AUTHAPP_IDCQCNY', '0'))
 
 # 全局路由器实例
 _router_instance = None
