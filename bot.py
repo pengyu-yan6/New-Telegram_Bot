@@ -1664,27 +1664,59 @@ async def handle_show_operators(update: Update, context: ContextTypes.DEFAULT_TY
             return
 
         group = get_group_data(chat_id)
+        user_id_str = str(user_id)
+        
+        # 检查用户身份：区分管理员和授权用户
+        # 管理员身份判断：AUTHOR_ID 或者在operators列表中的用户
+        is_author = (user_id == AUTHOR_ID)
+        is_operator = user_id_str in group["operators"]
+        is_permanent_authorized_user = user_id_str in group.get("authorized_users", [])
+        
+        # 检查是否是临时授权用户（有临时授权但不是AUTHOR_ID且不在operators中）
+        has_temp_grant = False
+        grants = group.get("temporary_grants", {})
+        user_grant = grants.get(user_id_str)
+        if user_grant:
+            try:
+                expires_at = datetime.fromisoformat(user_grant["expires_at"].replace('Z', '+00:00'))
+                has_temp_grant = datetime.now(tz) < expires_at
+            except:
+                has_temp_grant = False
+        
+        # 管理员：AUTHOR_ID 或者在operators列表中的用户
+        is_admin = is_author or is_operator
+        
+        # 授权用户：永久授权用户或临时授权用户（但不是管理员）
+        is_authorized_user = (is_permanent_authorized_user or has_temp_grant) and not is_admin
+        
         operators = []
+        # 显示永久操作员
         for uid in group["operators"]:
+            # 如果是授权用户（非管理员），则不显示AUTHOR_ID（管理员），只显示通过"添加 @username"功能添加的操作员
+            if is_authorized_user and not is_author and int(uid) == AUTHOR_ID:
+                continue  # 授权用户跳过AUTHOR_ID（管理员）
+            
             try:
                 user = await context.bot.get_chat(int(uid))
                 operators.append(f"🔹 {user.full_name} (ID: {uid})")
             except:
                 operators.append(f"🔹 未知用户 (ID: {uid})")
 
-        # 添加临时授权用户
-        grants = group.get("temporary_grants", {})
-        for uid_str, grant in grants.items():
-            try:
-                user = await context.bot.get_chat(int(uid_str))
-                expires_at = datetime.fromisoformat(grant["expires_at"])
-                remaining = expires_at - datetime.now(tz)
-                hours = max(0, round(remaining.total_seconds() / 3600, 1))
-                operators.append(
-                    f"🔸 {user.full_name}(ID: {uid_str})\n"
-                )
-            except:
-                operators.append(f"🔸 未知用户 (ID: {uid_str}) [临时授权]")
+        # 只有管理员才能看到临时授权用户信息，授权用户不能看到
+        if is_admin:
+            # 添加临时授权用户（仅管理员可见）
+            grants = group.get("temporary_grants", {})
+            for uid_str, grant in grants.items():
+                try:
+                    user = await context.bot.get_chat(int(uid_str))
+                    expires_at = datetime.fromisoformat(grant["expires_at"])
+                    remaining = expires_at - datetime.now(tz)
+                    hours = max(0, round(remaining.total_seconds() / 3600, 1))
+                    operators.append(
+                        f"🔸 {user.full_name}(ID: {uid_str})\n"
+                    )
+                except:
+                    operators.append(f"🔸 未知用户 (ID: {uid_str}) [临时授权]")
 
         await update.message.reply_text(
             "<b>👥 当前操作员：</b>\n\n" + "\n".join(operators),
